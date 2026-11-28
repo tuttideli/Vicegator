@@ -12,7 +12,7 @@
 # -HardwareProfile generic (Dark VIctory baseline) or r5-5600x-rx7600
 # -GraphicsPreset game-default (default), rx7600-balanced, or ultra-low
 # -SettingsFile apply the selected graphics preset to a session settings.xml
-# -More         other settings: -More @{VICTORY_PANEL='1'}
+# -More         optional runtime overrides
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
     [Parameter(Mandatory)][string]$Exe,
