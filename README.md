@@ -83,10 +83,9 @@ system RAM. The first target profile is 1920×1080, Series S, FSR 4 Quality and
 frame generation when the signed AMD SDK is installed. The new default
 `rx7600-balanced` preset restores selected details compared with Ultra Low,
 while leaving ray-traced shadows off and keeping the card-side cache bounded.
-The in-game telemetry panel is enabled by default in the diagnostic build;
-press **F3** while the game window is focused to show or hide it. It updates
-twice per second and reports FPS/frame time, draw and copy counters, GPU waits,
-process RAM and VRAM use, plus the panel's own measured cost.
+The in-game telemetry panel was removed from the present path. Performance
+diagnostics should be collected externally so the game receives no extra
+overlay draw or texture copy from this tool.
 
 The project target—not a promise or a measured result—is to approach 30
 stable displayed FPS without confusing generated frames with native rendering.
@@ -114,7 +113,6 @@ Vicegator keeps the upstream VIctory foundation and adds focused work on:
 - Experimental upload-pool growth controls adapted from the Cool Fox fork.
 - Full HD output/fullscreen support and reproducible run-local save profiles.
 - GameInput keyboard and mouse state support alongside the existing XInput pad path.
-- A small in-game D3D12 telemetry panel, toggled with F3 in the diagnostic build.
 
 See [docs/findings.md](docs/findings.md) and the source comments for the detailed
 implementation and the meaning of each `VICTORY_...` switch.
@@ -145,19 +143,16 @@ cargo build --locked --profile diag -p victory --features diagnostics --target-d
 .\scripts\play.ps1 -Exe '<path-to-your-title-executable>' -SettingsFile '<path-to-session-settings.xml>'
 ```
 
-The RX 7600 Series S profile defaults to Full HD borderless, shader warm-up,
-Stage 3 submission, **in-place title buffers (`VICTORY_INPLACE=2` by default)**,
-recorded buffer dependencies, texture prefetch and partial texture uploads.
-It uses FSR 4 Quality and frame generation when the signed AMD SDK 2.4 is
-available. With `-SettingsFile`, the default `-GraphicsPreset rx7600-balanced`
-restores selected texture/LOD, sharpening and reflection settings and creates a
-timestamped backup before changing the XML. Use `-GraphicsPreset ultra-low` for
-maximum performance at lower visual quality, or `-GraphicsPreset game-default`
-to leave the XML untouched. The default hardware tuning is
-`-HardwareProfile r5-5600x-rx7600`: four-worker CPU pools, a 64 KiB minimum for
-card-side title buffers, and bounded 768/256 MiB card-buffer caps. Use
-`-HardwareProfile generic` for the prior thresholds. See
-[the CPU/GPU tuning notes](docs/rx7600-r55600x-performance.md).
+The Series S launcher now starts from the measured Dark VIctory
+baseline: Full HD borderless, shader warm-up, Stage 3 submission, in-place
+title buffers (`VICTORY_INPLACE=2`), six landing workers, a 4 MiB minimum
+card-buffer threshold, and bounded 768/256 MiB card-buffer caps. The
+experimental RX 7600 profile (four workers in several independent pools and a
+64 KiB buffer threshold) remains opt-in until a controlled test proves it is
+faster on the target PC. The graphics preset defaults to `game-default`;
+choose a preset explicitly with `-SettingsFile` when you intend to change the
+game's XML settings. Pass `-FidelityFxDir <path-to-signedbin>` to select the
+AMD SDK. See [the CPU/GPU tuning notes](docs/rx7600-r55600x-performance.md).
 Pass `-FidelityFxDir <path-to-signedbin>` to select your SDK installation.
 `-Native` selects the original path, `-NoFrameGeneration` keeps
 FidelityFX upscaling active, and `-Windowed` opens a window up to 1600×900.
