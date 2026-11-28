@@ -9,6 +9,7 @@
 # -NoFrameGeneration   keep FidelityFX upscaling and disable interpolation
 # -FidelityFxDir       AMD SDK 2.4 signedbin folder if installed elsewhere
 # -WarmShaders  warm up to 128 previously used pipelines before running
+# -HardwareProfile r5-5600x-rx7600 (default) or generic
 # -SettingsFile apply Ultra Low and FSR Quality to the supplied session settings.xml
 # -More         other settings: -More @{VICTORY_PANEL='1'}
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
@@ -26,6 +27,7 @@ param(
     [ValidateSet('auto', 'fsr3', 'fsr4')][string]$Upscaler = 'fsr4',
     [string]$FidelityFxDir,
     [string]$SettingsFile,
+    [ValidateSet('r5-5600x-rx7600', 'generic')][string]$HardwareProfile = 'r5-5600x-rx7600',
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
@@ -76,7 +78,20 @@ if ($performanceProfile) {
     $settings.VICTORY_CARD_SMALL_MB = '256'
     $settings.VICTORY_UNDER_WIDE = '0'
     $settings.VICTORY_LAND_ECHO = '0'
-    $settings.VICTORY_LAND_THREADS = '6'
+    # Balanced pools for the Ryzen 5 5600X (6 cores / 12 logical CPUs).
+    # Four workers leave scheduling room for the title, present and Windows.
+    # These pools are independent and run only when their respective jobs exist.
+    if ($HardwareProfile -eq 'r5-5600x-rx7600') {
+        $settings.VICTORY_LAND_THREADS = '4'
+        $settings.VICTORY_UNDER_THREADS = '4'
+        $settings.VICTORY_VIEW_THREADS = '4'
+        $settings.VICTORY_WIDE_THREADS = '4'
+        # Let small, frequently accessed title buffers use local VRAM too.
+        # Total card-buffer use remains capped at 768 MiB, small buffers at 256 MiB.
+        $settings.VICTORY_CARD_BUFFERS_MIN_KB = '64'
+    } else {
+        $settings.VICTORY_LAND_THREADS = '6'
+    }
     if (-not $FidelityFxDir) { $FidelityFxDir = $env:VICTORY_FFX_DIR }
     if (-not $FidelityFxDir -and $env:LOCALAPPDATA) {
         $FidelityFxDir = Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
@@ -134,6 +149,14 @@ if ($PrepareOnly) {
         upload_ahead = $settings.VICTORY_UPLOAD_AHEAD -eq '1'
         partial_texture_uploads = $settings.VICTORY_PARTIAL_TEXTURE_UPLOADS -eq '1'
         settings_file = $SettingsFile
+        hardware_profile = $HardwareProfile
+        cpu_worker_landing = $settings.VICTORY_LAND_THREADS
+        cpu_worker_under = $settings.VICTORY_UNDER_THREADS
+        cpu_worker_views = $settings.VICTORY_VIEW_THREADS
+        cpu_worker_wide = $settings.VICTORY_WIDE_THREADS
+        card_buffer_min_kib = $settings.VICTORY_CARD_BUFFERS_MIN_KB
+        card_buffer_max_mib = $settings.VICTORY_CARD_BUFFERS_MB
+        card_small_max_mib = $settings.VICTORY_CARD_SMALL_MB
         ultra_low = [bool]($performanceProfile -and $SettingsFile)
         borderless = $settings.VICTORY_BORDERLESS -eq '1' -and $settings.VICTORY_FULLSCREEN -ne '1'
     } | ConvertTo-Json
