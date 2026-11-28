@@ -9,7 +9,8 @@
 # -NoFrameGeneration   keep FidelityFX upscaling and disable interpolation
 # -FidelityFxDir       AMD SDK 2.4 signedbin folder if installed elsewhere
 # -WarmShaders  warm up to 128 previously used pipelines before running
-# -SettingsFile apply Ultra Low and FSR Quality to the supplied session settings.xml
+# -GraphicsPreset rx7600-balanced (default), ultra-low, or game-default
+# -SettingsFile apply the selected graphics preset to a session settings.xml
 # -More         other settings: -More @{VICTORY_PANEL='1'}
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
@@ -26,6 +27,7 @@ param(
     [ValidateSet('auto', 'fsr3', 'fsr4')][string]$Upscaler = 'fsr4',
     [string]$FidelityFxDir,
     [string]$SettingsFile,
+    [ValidateSet('rx7600-balanced', 'ultra-low', 'game-default')][string]$GraphicsPreset = 'rx7600-balanced',
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
@@ -71,12 +73,17 @@ if ($performanceProfile) {
     $settings.VICTORY_PIPELINE_BOOK = '0'
     $settings.VICTORY_MEMORY_MAP = '0'
     $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::resource_usage=info,victory_gpu::pipeline_completeness=info,victory_gpu::framegen=info,victory_gpu::framegen::external=info,victory_gpu::upscale=info'
+    # Keep the card-side cache bounded: this target has 8 GB VRAM and
+    # 16 GB system RAM. Increasing cache caps blindly risks paging.
     $settings.VICTORY_CARD_BUFFERS_MB = '768'
     $settings.VICTORY_CARD_BUFFERS_MIN_KB = '4096'
     $settings.VICTORY_CARD_SMALL_MB = '256'
     $settings.VICTORY_UNDER_WIDE = '0'
     $settings.VICTORY_LAND_ECHO = '0'
     $settings.VICTORY_LAND_THREADS = '6'
+    # D3D12 diagnostic HUD is drawn into the game's present image, not a
+    # second desktop window. F3 toggles it while the game has focus.
+    $settings.VICTORY_PANEL = '1'
     if (-not $FidelityFxDir) { $FidelityFxDir = $env:VICTORY_FFX_DIR }
     if (-not $FidelityFxDir -and $env:LOCALAPPDATA) {
         $FidelityFxDir = Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
@@ -134,13 +141,23 @@ if ($PrepareOnly) {
         upload_ahead = $settings.VICTORY_UPLOAD_AHEAD -eq '1'
         partial_texture_uploads = $settings.VICTORY_PARTIAL_TEXTURE_UPLOADS -eq '1'
         settings_file = $SettingsFile
-        ultra_low = [bool]($performanceProfile -and $SettingsFile)
+        graphics_preset = if ($performanceProfile -and $SettingsFile) { $GraphicsPreset } else { 'unchanged' }
         borderless = $settings.VICTORY_BORDERLESS -eq '1' -and $settings.VICTORY_FULLSCREEN -ne '1'
     } | ConvertTo-Json
     return
 }
 if ($performanceProfile -and $SettingsFile) {
-    & (Join-Path $PSScriptRoot 'set-low-graphics.ps1') -SettingsFile $SettingsFile -ReduceSceneDetail -FsrQuality
+    switch ($GraphicsPreset) {
+        'rx7600-balanced' {
+            & (Join-Path $PSScriptRoot 'set-rx7600-balanced.ps1') -SettingsFile $SettingsFile
+        }
+        'ultra-low' {
+            & (Join-Path $PSScriptRoot 'set-low-graphics.ps1') -SettingsFile $SettingsFile -ReduceSceneDetail -FsrQuality
+        }
+        'game-default' {
+            Write-Host 'Leaving the session graphics settings unchanged.'
+        }
+    }
 }
 
 # (Other settings left over in this window go; where your files are stays.)
