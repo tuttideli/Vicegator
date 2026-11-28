@@ -9,8 +9,8 @@
 # -NoFrameGeneration   keep FidelityFX upscaling and disable interpolation
 # -FidelityFxDir       AMD SDK 2.4 signedbin folder if installed elsewhere
 # -WarmShaders  warm up to 128 previously used pipelines before running
-# -HardwareProfile r5-5600x-rx7600 (default) or generic
-# -GraphicsPreset rx7600-balanced (default), ultra-low, or game-default
+# -HardwareProfile generic (Dark VIctory baseline) or r5-5600x-rx7600
+# -GraphicsPreset game-default (default), rx7600-balanced, or ultra-low
 # -SettingsFile apply the selected graphics preset to a session settings.xml
 # -More         other settings: -More @{VICTORY_PANEL='1'}
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
@@ -28,8 +28,8 @@ param(
     [ValidateSet('auto', 'fsr3', 'fsr4')][string]$Upscaler = 'fsr4',
     [string]$FidelityFxDir,
     [string]$SettingsFile,
-    [ValidateSet('r5-5600x-rx7600', 'generic')][string]$HardwareProfile = 'r5-5600x-rx7600',
-    [ValidateSet('rx7600-balanced', 'ultra-low', 'game-default')][string]$GraphicsPreset = 'rx7600-balanced',
+    [ValidateSet('r5-5600x-rx7600', 'generic')][string]$HardwareProfile = 'generic',
+    [ValidateSet('rx7600-balanced', 'ultra-low', 'game-default')][string]$GraphicsPreset = 'game-default',
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
@@ -75,14 +75,14 @@ if ($performanceProfile) {
     $settings.VICTORY_PIPELINE_BOOK = '0'
     $settings.VICTORY_MEMORY_MAP = '0'
     $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::resource_usage=info,victory_gpu::pipeline_completeness=info,victory_gpu::framegen=info,victory_gpu::framegen::external=info,victory_gpu::upscale=info'
-    # Keep the card-side cache bounded: this target has 8 GB VRAM and
-    # 16 GB system RAM. Increasing cache caps blindly risks paging.
+    # Restore the measured Dark VIctory baseline first. The experimental
+    # RX 7600 profile (4 workers in four independent pools and 64 KiB
+    # small-buffer residency) is opt-in until an A/B proves it helps this PC.
     $settings.VICTORY_CARD_BUFFERS_MB = '768'
+    $settings.VICTORY_CARD_BUFFERS_MIN_KB = '4096'
     $settings.VICTORY_CARD_SMALL_MB = '256'
     $settings.VICTORY_UNDER_WIDE = '0'
     $settings.VICTORY_LAND_ECHO = '0'
-    # Balanced worker pools and small-buffer residency for the R5 5600X / RX 7600.
-    # The total card-side buffer budget remains capped; DXGI/system RAM checks stay active.
     if ($HardwareProfile -eq 'r5-5600x-rx7600') {
         $settings.VICTORY_LAND_THREADS = '4'
         $settings.VICTORY_UNDER_THREADS = '4'
@@ -90,15 +90,16 @@ if ($performanceProfile) {
         $settings.VICTORY_WIDE_THREADS = '4'
         $settings.VICTORY_CARD_BUFFERS_MIN_KB = '64'
     } else {
+        # Same worker/buffer threshold as Dark VIctory's measured launcher.
         $settings.VICTORY_LAND_THREADS = '6'
-        $settings.VICTORY_CARD_BUFFERS_MIN_KB = '4096'
     }
-    # D3D12 diagnostic HUD is drawn into the game's present image, not a
-    # second desktop window. F3 toggles it while the game has focus.
-    $settings.VICTORY_PANEL = '1'
     if (-not $FidelityFxDir) { $FidelityFxDir = $env:VICTORY_FFX_DIR }
     if (-not $FidelityFxDir -and $env:LOCALAPPDATA) {
         $FidelityFxDir = Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
+    }
+    if (-not $FidelityFxDir -and $env:USERPROFILE) {
+        $desktopSdk = Join-Path $env:USERPROFILE 'Desktop\FidelityFX-SDK-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
+        if (Test-Path -LiteralPath $desktopSdk -PathType Container) { $FidelityFxDir = $desktopSdk }
     }
     $sdk = if ($FidelityFxDir) { Resolve-Path -LiteralPath $FidelityFxDir -ErrorAction SilentlyContinue }
     $frameGeneration = -not ($NoFrameGeneration -or $Fullscreen)
@@ -162,7 +163,7 @@ if ($PrepareOnly) {
         card_buffer_max_mib = $settings.VICTORY_CARD_BUFFERS_MB
         card_small_max_mib = $settings.VICTORY_CARD_SMALL_MB
         graphics_preset = if ($performanceProfile -and $SettingsFile) { $GraphicsPreset } else { 'unchanged' }
-        hud_enabled = $settings.VICTORY_PANEL -eq '1'
+        hud_enabled = $false
         borderless = $settings.VICTORY_BORDERLESS -eq '1' -and $settings.VICTORY_FULLSCREEN -ne '1'
     } | ConvertTo-Json
     return
