@@ -1474,7 +1474,7 @@ mod tests {
         assert!(!raw.is_null());
         let get = slot::<GetMouse, _>(raw.cast::<Reading>(), 0x80);
         let mut actual = MouseState::default();
-        assert!(get(raw, &mut actual));
+        assert!(get(raw.cast::<Reading>(), &mut actual));
         assert_eq!(actual, expected);
     }
 
