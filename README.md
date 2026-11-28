@@ -84,7 +84,9 @@ frame generation when the signed AMD SDK is installed. The new default
 `rx7600-balanced` preset restores selected details compared with Ultra Low,
 while leaving ray-traced shadows off and keeping the card-side cache bounded.
 The in-game telemetry panel is enabled by default in the diagnostic build;
-press **F3** while the game window is focused to show or hide it.
+press **F3** while the game window is focused to show or hide it. It updates
+twice per second and reports FPS/frame time, draw and copy counters, GPU waits,
+process RAM and VRAM use, plus the panel's own measured cost.
 
 The project target—not a promise or a measured result—is to approach 30
 stable displayed FPS without confusing generated frames with native rendering.
@@ -111,6 +113,8 @@ Vicegator keeps the upstream VIctory foundation and adds focused work on:
 - Snapshot and host-window memory diagnostics.
 - Experimental upload-pool growth controls adapted from the Cool Fox fork.
 - Full HD output/fullscreen support and reproducible run-local save profiles.
+- GameInput keyboard and mouse state support alongside the existing XInput pad path.
+- A small in-game D3D12 telemetry panel, toggled with F3 in the diagnostic build.
 
 See [docs/findings.md](docs/findings.md) and the source comments for the detailed
 implementation and the meaning of each `VICTORY_...` switch.
@@ -149,8 +153,12 @@ available. With `-SettingsFile`, the default `-GraphicsPreset rx7600-balanced`
 restores selected texture/LOD, sharpening and reflection settings and creates a
 timestamped backup before changing the XML. Use `-GraphicsPreset ultra-low` for
 maximum performance at lower visual quality, or `-GraphicsPreset game-default`
-to leave the XML untouched. Pass `-FidelityFxDir <path-to-signedbin>` to select
-your SDK installation.
+to leave the XML untouched. The default hardware tuning is
+`-HardwareProfile r5-5600x-rx7600`: four-worker CPU pools, a 64 KiB minimum for
+card-side title buffers, and bounded 768/256 MiB card-buffer caps. Use
+`-HardwareProfile generic` for the prior thresholds. See
+[the CPU/GPU tuning notes](docs/rx7600-r55600x-performance.md).
+Pass `-FidelityFxDir <path-to-signedbin>` to select your SDK installation.
 `-Native` selects the original path, `-NoFrameGeneration` keeps
 FidelityFX upscaling active, and `-Windowed` opens a window up to 1600×900.
 See [the FidelityFX setup](docs/fidelityfx.md).
@@ -185,6 +193,11 @@ Upstream command reference:
 - A new driver or build can stutter while pipelines are created.
 - Full HD scene-buffer dimensions are logged because output size alone does not
   prove every internal 3D pass is rendering at 1920×1080.
+- Keyboard/mouse input is exposed through GameInput, but the title must poll and
+  implement the corresponding PC actions; the bridge cannot invent a PC control
+  mapping the title does not contain. Mouse motion is currently sampled from
+  cursor-position changes, not Windows Raw Input; wheel, cursor clipping/hiding,
+  sensitivity and smoothing remain unfinished.
 
 ## Credits
 
