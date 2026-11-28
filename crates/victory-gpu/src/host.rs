@@ -10019,12 +10019,6 @@ impl Meter {
         }
     }
 
-    /// Whether the next frame counted makes the frame-rate line.
-    #[cfg(feature = "diagnostics")]
-    fn line_due(&self) -> bool {
-        self.since.elapsed() >= std::time::Duration::from_secs(1)
-    }
-
     /// Counts a presented frame.
     fn frame(&mut self, hwnd: HWND) {
         #[cfg(feature = "diagnostics")]
