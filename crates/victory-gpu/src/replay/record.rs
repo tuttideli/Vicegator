@@ -8,7 +8,6 @@
 //! Lists are recorded only while it is armed: a few frames ahead of the one
 //! captured, since the title records lists before they run.
 
-use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
@@ -374,33 +373,11 @@ pub fn on() -> bool {
 }
 
 thread_local! {
-    static OURS: Cell<u32> = const { Cell::new(0) };
 }
 
-/// While it lives, this thread's D3D12 calls are our own: not recorded.
-pub(super) struct Ours;
-
-impl Ours {
-    pub(super) fn new() -> Ours {
-        OURS.with(|o| o.set(o.get() + 1));
-        Ours
-    }
-}
-
-impl Drop for Ours {
-    fn drop(&mut self) {
-        OURS.with(|o| o.set(o.get() - 1));
-    }
-}
-
-/// While what this returns lives, this thread's D3D12 calls are not
-/// recorded.
-pub(crate) fn unrecorded() -> impl Drop {
-    Ours::new()
-}
-
+// The present path has no internal overlay calls to suppress during capture.
 fn ours() -> bool {
-    OURS.with(|o| o.get() > 0)
+    false
 }
 
 impl Recorder {
