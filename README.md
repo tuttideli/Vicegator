@@ -1,11 +1,12 @@
 # Dark VIctory
 
-**A Dark fork of VIctory for Radeon RX 6600 and Intel Core i7-14700KF.**
+**An independent VIctory continuation; RX 7600 / Ryzen 5 5600X is the current target.**
 
 Dark VIctory is a compatibility layer that runs an Xbox Series title on Windows
-from files the user supplies. This fork focuses on making the translation layer
-faster and more memory-efficient on mid-range AMD hardware, while keeping the
-upstream architecture and credits intact.
+from files the user supplies. The current Vicegator performance target is a
+Ryzen 5 5600X, Radeon RX 7600 (8 GB) and 16 GB system RAM. This target PC has not
+yet produced a verified benchmark in this repository; the RX 6600/i7 results
+below are inherited historical measurements from a different machine.
 
 **This repository contains no game files, code, or assets.** You need your own
 copy of the game. This project is not affiliated with or endorsed by the game's
@@ -19,9 +20,10 @@ stretches on the RX 6600 reference machine below. Those stretches rendered about
 10–15 native FPS and generated about 10–15 additional FPS.
 
 All performance numbers here are self-reported measurements from one machine.
-They are not guarantees for other scenes, drivers, or systems.
+They are not guarantees for other scenes, drivers, or systems. Do not treat the
+RX 6600 results as measured RX 7600 performance.
 
-## Verified reference machine
+## Historical reference machine (RX 6600 / i7-14700KF)
 
 | Component | Tested configuration |
 |---|---|
@@ -105,8 +107,10 @@ implementation and the meaning of each `VICTORY_...` switch.
 - Rust toolchain pinned by `rust-toolchain.toml`.
 - MSVC build tools and Windows SDK.
 - Your own dump of the title and its archives.
-- 24 GB RAM was used for the RX 6600 baseline; **32 GB is recommended** for
-  additional headroom during streaming and loading.
+- The historical RX 6600 test used 23.76 GB RAM available to Windows. The
+  current RX 7600 target has 16 GB, so long sessions may face memory pressure.
+- **32 GB system RAM is recommended** for additional headroom during streaming
+  and loading; this is not a guarantee of more FPS.
 
 ## Build and run
 
@@ -124,9 +128,14 @@ The Series S performance profile defaults to Full HD borderless,
 shader warm-up, Stage 3 submission, **in-place title buffers
 (`VICTORY_INPLACE=2` by default)**, recorded buffer dependencies, texture prefetch
 and partial texture uploads. It uses FSR 4 and frame generation when the signed
-AMD SDK 2.4 is available. Pass the session's settings XML under the configured
-`data_dir` with `-SettingsFile` to apply Ultra Low graphics and FSR Quality. Pass
-`-FidelityFxDir <path-to-signedbin>` to select your SDK installation.
+AMD SDK 2.4 is available. The default hardware tuning is
+`-HardwareProfile r5-5600x-rx7600`: four-thread CPU work pools and a bounded
+64 KiB minimum for small card-side buffers, with 768 MiB total and 256 MiB small
+buffer caps. Use `-HardwareProfile generic` for the older generic thresholds.
+Pass the session's settings XML under the configured `data_dir` with
+`-SettingsFile` to apply Ultra Low graphics and FSR Quality. Pass
+`-FidelityFxDir <path-to-signedbin>` to select your SDK installation. See
+[the Ryzen 5 5600X / RX 7600 tuning notes](docs/rx7600-r55600x-performance.md).
 `-Native` selects the original path, `-NoFrameGeneration` keeps
 FidelityFX upscaling active, and `-Windowed` opens a window up to 1600×900.
 See [the FidelityFX setup](docs/fidelityfx.md).
