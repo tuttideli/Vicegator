@@ -1469,10 +1469,10 @@ mod tests {
         host.lock().unwrap().mouse = expected;
         hub.poll();
         let current = slot::<Current, _>(&hub.object, 0x20);
-        let mut raw = std::ptr::null_mut();
+        let mut raw: *const c_void = std::ptr::null();
         assert_eq!(current(&hub.object, MOUSE_KIND, std::ptr::null(), &mut raw), S_OK);
         assert!(!raw.is_null());
-        let get = slot::<GetMouse, _>(raw, 0x80);
+        let get = slot::<GetMouse, _>(raw.cast::<Reading>(), 0x80);
         let mut actual = MouseState::default();
         assert!(get(raw, &mut actual));
         assert_eq!(actual, expected);
