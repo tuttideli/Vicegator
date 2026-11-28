@@ -62,9 +62,7 @@ implements that mapping. For that reason, the first live test must verify
 movement, aiming and firing separately rather than assuming the PC controls
 are automatically active.
 
-## In-game performance panel
+## Performance diagnostics
 
-The diagnostic build already has a D3D12 panel composited into the game's
-presented image. The RX 7600 launch profile turns it on by default. Press F3
-while the game window is focused to show or hide it. The panel is compiled
-into the `diag` build; it is not included in the plain release build yet.
+The in-game FPS panel has been removed from the present path. Use external
+capture tools only when needed; do not inject an overlay into the game.
