@@ -1,6 +1,6 @@
 # Dark VIctory
 
-**A Dark fork of VIctory for Radeon RX 6600 and Intel Core i7-14700KF.**
+**An independent VIctory continuation; RX 7600 / Ryzen 5 5600X is the current target.**
 
 Dark VIctory is a compatibility layer that runs an Xbox Series title on Windows
 from files the user supplies. The current Vicegator performance target is a
