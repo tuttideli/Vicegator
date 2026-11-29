@@ -1223,6 +1223,7 @@ mod host {
     pub(super) struct Host {
         empty_until: [Option<Instant>; PADS],
         last_mouse: Option<(i32, i32)>,
+        last_raw_mouse: Option<(i64, i64)>,
         mouse_state: MouseState,
     }
 
@@ -1287,20 +1288,30 @@ mod host {
             let has_position = unsafe { GetCursorPos(&mut point) } != 0;
             if !focused() {
                 self.last_mouse = None;
+                self.last_raw_mouse = None;
                 self.mouse_state.buttons = 0;
                 self.mouse_state.positions = 0;
                 return self.mouse_state;
             }
             if has_position {
+                self.mouse_state.absolute_position_x = i64::from(point.x);
+                self.mouse_state.absolute_position_y = i64::from(point.y);
+                self.mouse_state.positions = MOUSE_POSITION_ABSOLUTE | MOUSE_POSITION_RELATIVE;
+            }
+            if let Some((raw_x, raw_y)) = victory_gpu::raw_mouse_total() {
+                if let Some((last_x, last_y)) = self.last_raw_mouse.replace((raw_x, raw_y)) {
+                    self.mouse_state.position_x = self.mouse_state.position_x.saturating_add(raw_x - last_x);
+                    self.mouse_state.position_y = self.mouse_state.position_y.saturating_add(raw_y - last_y);
+                }
+                self.last_mouse = None;
+            } else if has_position {
                 if let Some((last_x, last_y)) = self.last_mouse.replace((point.x, point.y)) {
                     self.mouse_state.position_x = self.mouse_state.position_x
                         .saturating_add(i64::from(point.x) - i64::from(last_x));
                     self.mouse_state.position_y = self.mouse_state.position_y
                         .saturating_add(i64::from(point.y) - i64::from(last_y));
                 }
-                self.mouse_state.absolute_position_x = i64::from(point.x);
-                self.mouse_state.absolute_position_y = i64::from(point.y);
-                self.mouse_state.positions = MOUSE_POSITION_ABSOLUTE | MOUSE_POSITION_RELATIVE;
+                self.last_raw_mouse = None;
             }
             // GameInput button flags: left, right, middle, button 4, button 5.
             let down = |vk: i32| unsafe { GetAsyncKeyState(vk) } < 0;
