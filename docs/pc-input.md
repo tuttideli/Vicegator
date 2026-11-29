@@ -43,17 +43,18 @@ https://thegta.wiki/wiki/controls-for-gta-v/
   movement, absolute cursor coordinates and wheel counters.
 - Samples left, right, middle and the two side buttons when the game process
   is in the foreground.
-- Builds relative movement by accumulating cursor-position changes between
-  the 8 ms input polls. This is a first compatibility step, not Windows Raw
-  Input; it can miss movement when the cursor is hidden, clipped or warped.
+- Relative mouse motion now uses Windows Raw Input when the runtime can safely
+  register the mouse for its own host window. It first queries existing process
+  registrations and never replaces a different window's receiver. If inspection
+  or registration fails, the bridge automatically uses cursor-position deltas
+  between the 8 ms polls instead.
 - Vertical and horizontal wheel movement is accumulated from the runtime-owned
-  host window's WM_MOUSEWHEEL and WM_MOUSEHWHEEL messages. High-rate raw mouse
-  deltas, cursor clipping/hiding, sensitivity, smoothing and rebinding are not
-  implemented yet. Windows Raw Input must be integrated by the owner of the
-  host window/message loop rather than registered casually from the HLE
-  input library: Windows permits one receiving window per raw-input device
-  class in a process, so a library registration can replace another
-  component's target window.
+  host window's WM_MOUSEWHEEL and WM_MOUSEHWHEEL messages.
+- Cursor clipping/hiding, sensitivity, smoothing, rebinding and the exact GTA
+  action map are not implemented here and still require live in-game validation.
+  Raw Input is registered by the host window owner, not the HLE input library,
+  because Windows permits only one receiver per raw-input device class in a
+  process.
 
 The GameInput mouse state follows Microsoft's documented v1 layout. Microsoft
 also specifies that relative movement is cumulative between readings and that
