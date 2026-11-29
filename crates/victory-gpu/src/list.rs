@@ -267,6 +267,46 @@ static IDLE: std::sync::Mutex<(Vec<Idle>, u64)> = std::sync::Mutex::new((Vec::ne
 #[cfg(windows)]
 const IDLE_MOST: (usize, u64) = (512, 256 << 20);
 
+/// Bounds idle command-list and scratch retention when the shared memory
+/// budget reports pressure. The normal pool remains unchanged when there is
+/// sufficient headroom; under pressure it gives memory back rather than
+/// retaining hundreds of allocators on a 16 GiB desktop.
+#[cfg(windows)]
+fn idle_limits(budget: crate::memory_budget::Budget) -> (usize, u64) {
+    const MIB: u64 = 1 << 20;
+    let headroom = budget.system_headroom().unwrap_or(u64::MAX);
+    if budget.local_limited || headroom < 512 * MIB {
+        (8, 32 * MIB)
+    } else if budget.system_limited || headroom < 1024 * MIB {
+        (32, 64 * MIB)
+    } else {
+        IDLE_MOST
+    }
+}
+
+/// Shrink the retained pool only when its memory budget changes. Drops are
+/// deliberately performed after releasing IDLE's lock.
+#[cfg(windows)]
+fn trim_idle_pool(limits: (usize, u64)) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
+    let key = ((limits.0 as u64) << 32) | (limits.1 >> 20).min(u32::MAX as u64);
+    if LAST.swap(key, Ordering::Relaxed) == key {
+        return;
+    }
+    let gone = {
+        let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gone = Vec::new();
+        while idle.0.len() > limits.0 || idle.1 > limits.1 {
+            let Some(item) = idle.0.pop() else { break };
+            idle.1 = idle.1.saturating_sub(item.1);
+            gone.push(item);
+        }
+        gone
+    };
+    drop(gone);
+}
+
 /// Whether host lists that have run are used again (on by default;
 /// `VICTORY_LIST_POOL=0`: each is made new and thrown away, as before).
 #[cfg(windows)]
@@ -302,11 +342,13 @@ pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
     if !pools() {
         return;
     }
+    let limits = idle_limits(crate::memory_budget::current());
+    trim_idle_pool(limits);
     for (i, Detached { host, _uploads, _state }) in lists.into_iter().enumerate() {
         // The descriptor slots and the upload memory its commands named.
         drop(_state);
         drop(_uploads);
-        if !ran.contains(&i) || IDLE.lock().unwrap_or_else(|e| e.into_inner()).0.len() >= IDLE_MOST.0 {
+        if !ran.contains(&i) || IDLE.lock().unwrap_or_else(|e| e.into_inner()).0.len() >= limits.0 {
             continue;
         }
         // As the title's reset does: what the list kept for its commands
@@ -314,7 +356,7 @@ pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
         host.reset();
         let bytes = host.scratch_kept();
         let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
-        if idle.0.len() < IDLE_MOST.0 && idle.1 + bytes <= IDLE_MOST.1 {
+        if idle.0.len() < limits.0 && idle.1 + bytes <= limits.1 {
             idle.0.push(Idle(host, bytes));
             idle.1 += bytes;
         }
@@ -2490,5 +2532,53 @@ mod tests {
         for object in [buffer, list, allocator] {
             assert_eq!(release(object), 0);
         }
+    }
+}
+
+
+#[cfg(all(test, windows))]
+mod idle_pool_budget_tests {
+    use super::{IDLE_MOST, idle_limits};
+    use crate::memory_budget::Budget;
+
+    const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn keeps_the_normal_pool_when_memory_has_headroom() {
+        assert_eq!(idle_limits(Budget::default()), IDLE_MOST);
+        let healthy = Budget {
+            physical: Some(8 << 30),
+            commit: Some(8 << 30),
+            video: Some([8 << 30, 4 << 30, 8 << 30, 4 << 30]),
+            system_limited: false,
+            local_limited: false,
+        };
+        assert_eq!(idle_limits(healthy), IDLE_MOST);
+    }
+
+    #[test]
+    fn shrinks_idle_retention_under_system_or_vram_pressure() {
+        let moderate = Budget {
+            physical: Some(900 * MIB),
+            commit: Some(2 << 30),
+            ..Budget::default()
+        };
+        assert_eq!(idle_limits(moderate), (32, 64 * MIB));
+
+        let severe = Budget {
+            physical: Some(400 * MIB),
+            commit: Some(2 << 30),
+            ..Budget::default()
+        };
+        assert_eq!(idle_limits(severe), (8, 32 * MIB));
+
+        let local = Budget {
+            physical: Some(8 << 30),
+            commit: Some(8 << 30),
+            video: Some([8 << 30, 7800 << 20, 8 << 30, 7800 << 20]),
+            system_limited: false,
+            local_limited: true,
+        };
+        assert_eq!(idle_limits(local), (8, 32 * MIB));
     }
 }
