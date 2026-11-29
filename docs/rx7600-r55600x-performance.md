@@ -12,9 +12,10 @@ a different PC.
 
 ## Launcher defaults
 
-The Series S performance profile defaults to `-HardwareProfile
-r5-5600x-rx7600`. Use `-HardwareProfile generic` to restore the older generic
-worker and small-buffer thresholds.
+The Series S launcher defaults to `-HardwareProfile generic`, restoring the
+Dark VIctory baseline (six landing workers and a 4 MiB minimum card-buffer
+threshold). Use `-HardwareProfile r5-5600x-rx7600` only as an experimental
+A/B profile; it is not assumed to be faster on the target PC.
 
 | Setting | RX 7600 / 5600X value | Reason |
 |---|---:|---|
@@ -50,6 +51,29 @@ little physical/commit headroom during a long session. The target PC has 16 GB
 of system RAM, so staging buffers, texture pools and card budgets are not
 increased blindly. 32 GB system RAM would provide more headroom for loading
 and streaming, but extra RAM alone will not fix the CPU/GPU translation cost.
+
+## Optional memory-window and in-place heap experiments
+
+The renderer already contains an opt-in `VICTORY_PORT_CONSTANTS=1` path,
+exposed by `scripts/play.ps1 -PortConstants`. It attempts to open the title's
+32-bit graphics-memory reservation as a host heap and place GPU buffers over
+the same physical pages. When the layout, commitment or host heap requirements
+are not met, the renderer falls back to its ordinary mirrored-buffer path.
+This path avoids some CPU upload and GPU readback work, but depends on the
+title's memory layout and on ordering assumptions. It remains OFF by default;
+verify the image and stability before keeping it.
+
+The `-WindowKB` launcher parameter controls `VICTORY_WINDOW_KB` (4096 by
+default; 1024, 256 or 64 are experimental smaller grids). Smaller windows may
+reduce the amount of host memory held for large title-memory views, but create
+more window bookkeeping. Do not combine a new grid size and `-PortConstants`
+in the first A/B: test one change at a time.
+
+The optional `-Resolution 1280x720` mode reduces the resolution reported to
+the title. Use it only with a verified FidelityFX SDK path when testing
+upscaling to a 1080p output; compare image detail and text/sharpness, not FPS
+alone. It is not the default because the target game's actual render-target
+sizes must be checked in captures first.
 
 ## A/B validation
 
