@@ -105,7 +105,7 @@ mod watch;
 mod texback;
 
 #[cfg(windows)]
-pub use host::{dispatch_fullscreen_message, mouse_wheel_total, on_failure};
+pub use host::{dispatch_fullscreen_message, mouse_wheel_total, on_failure, raw_mouse_total};
 
 /// Whether `switch` is on now, if it is one of those `VICTORY_AB` turns on and
 /// off while the title runs (`ab`).
