@@ -1309,6 +1309,9 @@ mod host {
                 | (u32::from(down(0x04)) << 2)
                 | (u32::from(down(0x05)) << 3)
                 | (u32::from(down(0x06)) << 4);
+            let (wheel_x, wheel_y) = victory_gpu::mouse_wheel_total();
+            self.mouse_state.wheel_x = wheel_x;
+            self.mouse_state.wheel_y = wheel_y;
             self.mouse_state
         }
 
