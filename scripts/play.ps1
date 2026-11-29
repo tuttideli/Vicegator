@@ -12,7 +12,7 @@
 # -HardwareProfile generic (Dark VIctory baseline) or r5-5600x-rx7600
 # -GraphicsPreset game-default (default), rx7600-balanced, or ultra-low
 # -Resolution 1280x720, 1600x900 or 1920x1080 (FSR can upscale lower input)
-# -PortConstants experimental in-place 32-bit graphics heap; off by default
+# -NoPortConstants turn off the Dark VIctory in-place 32-bit graphics heap path
 # -WindowKB 4096 (baseline), 1024, 256 or 64 for the memory-window grid
 # -SettingsFile apply the selected graphics preset to a session settings.xml
 # -More         optional runtime overrides
@@ -32,7 +32,7 @@ param(
     [string]$FidelityFxDir,
     [string]$SettingsFile,
     [ValidateSet('1280x720', '1600x900', '1920x1080')][string]$Resolution = '1920x1080',
-    [switch]$PortConstants,
+    [switch]$NoPortConstants,
     [ValidateSet(64, 256, 1024, 4096)][int]$WindowKB = 4096,
     [ValidateSet('r5-5600x-rx7600', 'generic')][string]$HardwareProfile = 'generic',
     [ValidateSet('rx7600-balanced', 'ultra-low', 'game-default')][string]$GraphicsPreset = 'game-default',
@@ -90,11 +90,7 @@ if ($performanceProfile) {
     $settings.VICTORY_UNDER_WIDE = '0'
     $settings.VICTORY_LAND_ECHO = '0'
     $settings.VICTORY_WINDOW_KB = "$WindowKB"
-    if ($PortConstants) {
-        # Experimental code already present in the renderer; falls back to
-        # normal mirrored buffers when the title's heap cannot be opened.
-        $settings.VICTORY_PORT_CONSTANTS = '1'
-    }
+    if ($NoPortConstants) { $settings.VICTORY_PORT_CONSTANTS = '0' }
     if ($HardwareProfile -eq 'r5-5600x-rx7600') {
         $settings.VICTORY_LAND_THREADS = '4'
         $settings.VICTORY_UNDER_THREADS = '4'
