@@ -67,7 +67,7 @@ it with `-NoPortConstants`.
 The `-WindowKB` launcher parameter controls `VICTORY_WINDOW_KB` (4096 by
 default; 1024, 256 or 64 are experimental smaller grids). Smaller windows may
 reduce the amount of host memory held for large title-memory views, but create
-more window bookkeeping. Do not combine a new grid size and `-PortConstants`
+more window bookkeeping. Do not combine a new grid size and `-NoPortConstants`
 in the first A/B: test one change at a time.
 
 The optional `-Resolution 1280x720` mode reduces the resolution reported to
