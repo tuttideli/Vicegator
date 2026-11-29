@@ -18,6 +18,11 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, PCWSTR, w};
+use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, GetLastError};
+use windows_sys::Win32::UI::Input::{
+    GetRawInputData, GetRegisteredRawInputDevices, RegisterRawInputDevices, MOUSE_MOVE_ABSOLUTE,
+    RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIM_TYPEMOUSE,
+};
 
 /// Resource states without the console's own bits (compression hints from
 /// bit 25 up), which the host rejects.
@@ -86,12 +91,107 @@ static FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 /// reports wheel movement cumulatively, so readers compare successive totals.
 static MOUSE_WHEEL_X: AtomicI64 = AtomicI64::new(0);
 static MOUSE_WHEEL_Y: AtomicI64 = AtomicI64::new(0);
+static RAW_MOUSE_X: AtomicI64 = AtomicI64::new(0);
+static RAW_MOUSE_Y: AtomicI64 = AtomicI64::new(0);
+static RAW_MOUSE_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn mouse_wheel_total() -> (i64, i64) {
     (
         MOUSE_WHEEL_X.load(Ordering::Relaxed),
         MOUSE_WHEEL_Y.load(Ordering::Relaxed),
     )
+}
+
+/// Cumulative high-resolution relative mouse movement, available when the
+/// runtime registered the mouse on its own host window. None means the
+/// registration was unavailable or belonged to another window.
+pub fn raw_mouse_total() -> Option<(i64, i64)> {
+    RAW_MOUSE_READY.load(Ordering::Relaxed).then(|| {
+        (
+            RAW_MOUSE_X.load(Ordering::Relaxed),
+            RAW_MOUSE_Y.load(Ordering::Relaxed),
+        )
+    })
+}
+
+/// Registers only the mouse usage page/device, and never replaces a different
+/// receiver already registered by another component in this process.
+fn register_raw_mouse(hwnd: HWND) -> bool {
+    let item_size = size_of::<RAWINPUTDEVICE>() as u32;
+    let mut count = 0u32;
+    // SAFETY: NULL asks for the required array length; count is writable.
+    let first = unsafe { GetRegisteredRawInputDevices(std::ptr::null_mut(), &mut count, item_size) };
+    if first == u32::MAX && unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
+        tracing::warn!("could not inspect existing Raw Input registrations; keeping cursor-delta fallback");
+        return false;
+    }
+    let required = if first == u32::MAX { count } else { first };
+    if required > 0 {
+        let mut devices = vec![RAWINPUTDEVICE::default(); required as usize];
+        let mut capacity = required;
+        // SAFETY: the vector has capacity entries and the API writes at most that many.
+        let read = unsafe { GetRegisteredRawInputDevices(devices.as_mut_ptr(), &mut capacity, item_size) };
+        if read == u32::MAX {
+            tracing::warn!("Raw Input registration list changed during inspection; keeping cursor-delta fallback");
+            return false;
+        }
+        for existing in devices.iter().take(read as usize) {
+            if existing.usUsagePage == 0x01 && existing.usUsage == 0x02 {
+                if existing.hwndTarget == hwnd.0 {
+                    tracing::info!("Raw Input mouse is already registered for the Vicegator host window");
+                    return true;
+                }
+                tracing::warn!("Raw Input mouse is already registered for another window; not replacing its receiver");
+                return false;
+            }
+        }
+    }
+    let device = RAWINPUTDEVICE {
+        usUsagePage: 0x01,
+        usUsage: 0x02,
+        dwFlags: 0,
+        hwndTarget: hwnd.0,
+    };
+    // SAFETY: the descriptor is fully initialized and targets our host HWND.
+    if unsafe { RegisterRawInputDevices(&device, 1, item_size) } == 0 {
+        tracing::warn!("RegisterRawInputDevices for mouse failed; keeping cursor-delta fallback");
+        return false;
+    }
+    tracing::info!("Raw Input mouse registered on the Vicegator host window");
+    true
+}
+
+/// Reads one WM_INPUT packet. Only relative mouse motion contributes to the
+/// GameInput cumulative position; absolute tablet/touch input keeps the
+/// cursor-position fallback instead.
+fn collect_raw_mouse(handle: LPARAM) {
+    let mut raw = std::mem::MaybeUninit::<RAWINPUT>::uninit();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    // SAFETY: handle is the HRAWINPUT supplied with WM_INPUT; raw has room
+    // for the fixed RAWINPUT structure and size is writable.
+    let copied = unsafe {
+        GetRawInputData(
+            handle.0 as *mut _,
+            RID_INPUT,
+            raw.as_mut_ptr().cast(),
+            &mut size,
+            size_of::<RAWINPUTHEADER>() as u32,
+        )
+    };
+    if copied == u32::MAX || copied < size_of::<RAWINPUT>() as u32 {
+        return;
+    }
+    // SAFETY: the API reported at least a complete RAWINPUT structure.
+    let input = unsafe { raw.assume_init() };
+    if input.header.dwType != RIM_TYPEMOUSE {
+        return;
+    }
+    // SAFETY: dwType identifies the active union member as RAWMOUSE.
+    let mouse = unsafe { input.data.mouse };
+    if mouse.usFlags & MOUSE_MOVE_ABSOLUTE == 0 {
+        RAW_MOUSE_X.fetch_add(i64::from(mouse.lLastX), Ordering::Relaxed);
+        RAW_MOUSE_Y.fetch_add(i64::from(mouse.lLastY), Ordering::Relaxed);
+    }
 }
 
 /// The signed high word of WM_MOUSEWHEEL/WM_MOUSEHWHEEL's wParam.
@@ -11234,6 +11334,11 @@ extern "system" fn window_proc(
             MOUSE_WHEEL_X.fetch_add(wheel_delta(wparam.0), Ordering::Relaxed);
             return LRESULT(0);
         }
+        0x00FF => {
+            collect_raw_mouse(lparam);
+            // Foreground WM_INPUT packets must still reach DefWindowProcW
+            // so Windows can perform cleanup for the raw-input handle.
+        }
         _ => {}
     }
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
@@ -11271,7 +11376,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
             h = rect.bottom - rect.top;
         }
         tracing::info!(borderless, width = w, height = h, x, y, "host window created");
-        CreateWindowExW(
+        let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
             w!("VIctory"),
@@ -11284,7 +11389,11 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
             None,
             Some(instance.into()),
             None,
-        )
+        )?;
+        if register_raw_mouse(hwnd) {
+            RAW_MOUSE_READY.store(true, Ordering::Relaxed);
+        }
+        Ok(hwnd)
     }
 }
 
