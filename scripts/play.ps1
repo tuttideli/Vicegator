@@ -35,7 +35,7 @@ param(
     [switch]$NoPortConstants,
     [ValidateSet(64, 256, 1024, 4096)][int]$WindowKB = 4096,
     [ValidateSet('r5-5600x-rx7600', 'generic')][string]$HardwareProfile = 'generic',
-    [ValidateSet('rx7600-balanced', 'ultra-low', 'game-default')][string]$GraphicsPreset = 'game-default',
+    [ValidateSet('rx7600-balanced', 'ultra-low', 'game-default')][string]$GraphicsPreset = 'rx7600-balanced',
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
@@ -101,37 +101,91 @@ if ($performanceProfile) {
         # Same worker/buffer threshold as Dark VIctory's measured launcher.
         $settings.VICTORY_LAND_THREADS = '6'
     }
-    if (-not $FidelityFxDir) { $FidelityFxDir = $env:VICTORY_FFX_DIR }
-    if (-not $FidelityFxDir -and $env:LOCALAPPDATA) {
-        $FidelityFxDir = Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
+    # Accept either signedbin itself or the SDK root. Search the usual
+    # install/download folders when the user already has SDK 2.4 installed.
+    $candidateDirs = New-Object 'System.Collections.Generic.List[string]'
+    $locations = @()
+    if ($FidelityFxDir) { $locations += $FidelityFxDir }
+    if ($env:VICTORY_FFX_DIR) { $locations += $env:VICTORY_FFX_DIR }
+    if ($env:LOCALAPPDATA) {
+        $locations += (Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin')
     }
-    if (-not $FidelityFxDir -and $env:USERPROFILE) {
-        $desktopSdk = Join-Path $env:USERPROFILE 'Desktop\FidelityFX-SDK-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
-        if (Test-Path -LiteralPath $desktopSdk -PathType Container) { $FidelityFxDir = $desktopSdk }
+    if ($env:USERPROFILE) {
+        $locations += (Join-Path $env:USERPROFILE 'Desktop\FidelityFX-SDK-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin')
     }
-    $sdk = if ($FidelityFxDir) { Resolve-Path -LiteralPath $FidelityFxDir -ErrorAction SilentlyContinue }
-    $frameGeneration = -not ($NoFrameGeneration -or $Fullscreen)
-    $names = @('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll')
-    if ($frameGeneration) { $names += 'amd_fidelityfx_framegeneration_dx12.dll' }
-    if ($sdk) {
-        foreach ($name in $names) {
-            $file = Join-Path $sdk.Path $name
-            $signature = if (Test-Path -LiteralPath $file -PathType Leaf) {
-                Get-AuthenticodeSignature -LiteralPath $file
-            }
-            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Advanced Micro Devices') {
-                $sdk = $null
+    foreach ($location in $locations) {
+        if (-not (Test-Path -LiteralPath $location -PathType Container)) { continue }
+        $resolvedLocation = (Resolve-Path -LiteralPath $location -ErrorAction SilentlyContinue).Path
+        if (-not $resolvedLocation) { continue }
+        if (Test-Path -LiteralPath (Join-Path $resolvedLocation 'amd_fidelityfx_loader_dx12.dll') -PathType Leaf) {
+            $candidateDirs.Add($resolvedLocation)
+            continue
+        }
+        $loaderHit = Get-ChildItem -LiteralPath $resolvedLocation -Filter 'amd_fidelityfx_loader_dx12.dll' -File -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($loaderHit) { $candidateDirs.Add($loaderHit.DirectoryName) }
+    }
+
+    if ($candidateDirs.Count -eq 0) {
+        $searchRoots = @()
+        if ($env:USERPROFILE) {
+            $searchRoots += @(
+                (Join-Path $env:USERPROFILE 'Desktop'),
+                (Join-Path $env:USERPROFILE 'Downloads'),
+                (Join-Path $env:USERPROFILE 'Documents')
+            )
+        }
+        if ($env:LOCALAPPDATA) {
+            $searchRoots += @(
+                (Join-Path $env:LOCALAPPDATA 'victory'),
+                (Join-Path $env:LOCALAPPDATA 'AMD')
+            )
+        }
+        if ($env:ProgramFiles) { $searchRoots += (Join-Path $env:ProgramFiles 'AMD') }
+        $searchRoots += @('C:\AMD', 'D:\AMD')
+        foreach ($root in ($searchRoots | Select-Object -Unique)) {
+            if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+            $loaderHit = Get-ChildItem -LiteralPath $root -Filter 'amd_fidelityfx_loader_dx12.dll' -File -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($loaderHit) {
+                $candidateDirs.Add($loaderHit.DirectoryName)
                 break
             }
         }
     }
+
+    function Test-AmdSignedDll([string]$File) {
+        if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $false }
+        $signature = Get-AuthenticodeSignature -LiteralPath $File
+        return ($signature.Status -eq 'Valid' -and
+            $null -ne $signature.SignerCertificate -and
+            $signature.SignerCertificate.Subject -match 'Advanced Micro Devices')
+    }
+
+    $sdk = $null
+    foreach ($candidate in ($candidateDirs | Select-Object -Unique)) {
+        $loader = Join-Path $candidate 'amd_fidelityfx_loader_dx12.dll'
+        $upscaler = Join-Path $candidate 'amd_fidelityfx_upscaler_dx12.dll'
+        if ((Test-AmdSignedDll $loader) -and (Test-AmdSignedDll $upscaler)) {
+            $sdk = $candidate
+            break
+        }
+    }
+
     if ($sdk) {
-        $settings.VICTORY_FFX_DIR = $sdk.Path
+        $frameGenerationEnabled = $frameGeneration
+        $frameDll = Join-Path $sdk 'amd_fidelityfx_framegeneration_dx12.dll'
+        if ($frameGenerationEnabled -and -not (Test-AmdSignedDll $frameDll)) {
+            $frameGenerationEnabled = $false
+            Write-Warning 'FidelityFX upscaling is available, but the signed 3.x frame-generation DLL is missing or invalid; continuing with upscaling only.'
+        }
+        $settings.VICTORY_FFX_DIR = $sdk
         $settings.VICTORY_FFX_UPSCALER = $Upscaler
-        $settings.VICTORY_FRAMEGEN = if ($frameGeneration) { '1' } else { '0' }
+        $settings.VICTORY_FRAMEGEN = if ($frameGenerationEnabled) { '1' } else { '0' }
         if ($WarmShaders -and $Upscaler -eq 'fsr4') { $settings.VICTORY_FFX_WARM = '1' }
+        Write-Host "AMD FidelityFX SDK validated: $sdk" -ForegroundColor Green
     } else {
-        Write-Warning 'AMD-signed FidelityFX SDK 2.4 DLLs were not found. Starting with the original presentation path.'
+        Write-Warning 'AMD-signed FidelityFX loader/upscaler DLLs were not found. Pass -FidelityFxDir with the SDK signedbin folder; starting with the original presentation path.'
     }
 }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
@@ -178,6 +232,9 @@ if ($PrepareOnly) {
         borderless = $settings.VICTORY_BORDERLESS -eq '1' -and $settings.VICTORY_FULLSCREEN -ne '1'
     } | ConvertTo-Json
     return
+}
+if ($performanceProfile -and -not $SettingsFile -and $GraphicsPreset -ne 'game-default') {
+    Write-Warning 'The graphics preset was selected but no -SettingsFile was supplied; game XML graphics settings were left unchanged.'
 }
 if ($performanceProfile -and $SettingsFile) {
     switch ($GraphicsPreset) {
