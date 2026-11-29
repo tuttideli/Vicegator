@@ -152,7 +152,12 @@ experimental RX 7600 profile (four workers in several independent pools and a
 faster on the target PC. The graphics preset defaults to `game-default`;
 choose a preset explicitly with `-SettingsFile` when you intend to change the
 game's XML settings. Pass `-FidelityFxDir <path-to-signedbin>` to select the
-AMD SDK. See [the CPU/GPU tuning notes](docs/rx7600-r55600x-performance.md).
+AMD SDK. Optional experiments: `-PortConstants` enables the renderer's
+existing in-place 32-bit graphics-heap path (off by default), while
+`-WindowKB 256` narrows memory windows from the baseline 4 MiB grid. Test
+these independently; neither is assumed safe or faster on every scene.
+`-Resolution 1280x720` can be paired with FidelityFX upscaling to reduce the
+title's render target size. See [the CPU/GPU tuning notes](docs/rx7600-r55600x-performance.md).
 Pass `-FidelityFxDir <path-to-signedbin>` to select your SDK installation.
 `-Native` selects the original path, `-NoFrameGeneration` keeps
 FidelityFX upscaling active, and `-Windowed` opens a window up to 1600×900.
