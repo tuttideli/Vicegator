@@ -4571,8 +4571,6 @@ pub(crate) mod awake;
 mod card_steps;
 #[cfg(feature = "diagnostics")]
 pub(crate) mod indirects;
-#[cfg(feature = "diagnostics")]
-mod panel;
 mod place;
 #[cfg(feature = "diagnostics")]
 pub(crate) mod publication;
@@ -9887,8 +9885,6 @@ struct Presenter {
     composer: Option<crate::compose::Composer>,
     hwnd: HWND,
     meter: Meter,
-    #[cfg(feature = "diagnostics")]
-    panel: panel::Panel,
 }
 
 fn fullscreen_message() -> u32 {
@@ -10596,8 +10592,6 @@ impl Host {
             } else {
                 crate::popwatch::take(&self.device, list, texture)
             };
-            #[cfg(feature = "diagnostics")]
-            p.panel.draw(self, copy, &back, (width, height), format);
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             if composed {
@@ -10662,8 +10656,6 @@ impl Host {
                 }
             }
             showing.next("the frame meter");
-            #[cfg(feature = "diagnostics")]
-            p.panel.frame(p.meter.line_due());
             p.meter.frame(p.hwnd);
             showing.end();
             #[cfg(feature = "diagnostics")]
@@ -10745,8 +10737,6 @@ impl Host {
                 composer: None,
                 hwnd,
                 meter: Meter::new(),
-                #[cfg(feature = "diagnostics")]
-                panel: panel::Panel::new(),
             })
         }
     }
