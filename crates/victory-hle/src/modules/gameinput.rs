@@ -67,21 +67,28 @@ const POLL: Duration = Duration::from_millis(8);
 
 /// The keyboard's stand-in gamepad (virtual key, button); README lists it.
 /// Sticks: W/A/S/D left, I/J/K/L right; triggers Z and C.
-const FALLBACK_BUTTONS: [(u8, u32); 14] = [
-    (0x1B, MENU), // Esc
-    (0x09, VIEW), // Tab
-    (0x0D, A),    // Enter
-    (0x08, B),    // Backspace
+const FALLBACK_BUTTONS: [(u8, u32); 21] = [
+    (0x1B, MENU),            // Esc: pause/menu
+    (0x09, LEFT_SHOULDER),   // Tab: weapon wheel
+    (0x0D, A),               // Enter: confirm
+    (0x08, B),               // Backspace: cancel
     (b'X', X),
+    (b'R', X),               // R: reload
+    (0x20, X),               // Space: jump
     (b'Y', Y),
-    (0x26, UP), // arrows
+    (0x26, UP),
     (0x28, DOWN),
     (0x25, LEFT),
     (0x27, RIGHT),
-    (b'Q', LEFT_SHOULDER),
-    (b'E', RIGHT_SHOULDER),
-    (b'F', LEFT_STICK),
-    (b'H', RIGHT_STICK),
+    (b'Q', RIGHT_SHOULDER),  // Q: cover
+    (b'F', Y),               // F: enter/exit vehicle
+    (0xA0, A),               // Left Shift: sprint
+    (0xA1, A),               // Right Shift: sprint
+    (0xA2, LEFT_STICK),      // Left Ctrl: stealth
+    (0xA3, LEFT_STICK),      // Right Ctrl: stealth
+    (0xA4, DOWN),            // Left Alt: character wheel
+    (b'V', VIEW),            // V: camera
+    (b'E', B),               // E: melee
 ];
 
 /// A gamepad reading: triggers 0 to 1, sticks -1 to 1 (up positive).
@@ -132,11 +139,13 @@ trait Source: Send {
     fn keys(&mut self) -> Vec<KeyState>;
     /// Mouse state sampled while the title owns the foreground window.
     fn mouse(&mut self) -> MouseState;
+    /// Relative motion scaled for the virtual gamepad's right stick, one poll at a time.
+    fn mouse_aim(&mut self) -> (f32, f32);
     /// Motor speeds: low frequency (left), high frequency (right).
     fn rumble(&mut self, slot: usize, low: u16, high: u16);
 }
 
-fn fallback(keys: &[KeyState]) -> PadState {
+fn fallback(keys: &[KeyState], mouse: MouseState, mouse_aim: (f32, f32)) -> PadState {
     let on = |vk: u8| {
         if keys.iter().any(|k| k.virtual_key == vk) {
             1.0
@@ -144,17 +153,22 @@ fn fallback(keys: &[KeyState]) -> PadState {
             0.0
         }
     };
+    // GameInput mouse flags: bit 0 = left button, bit 1 = right button.
+    let mouse_fire = if mouse.buttons & 0x01 != 0 { 1.0 } else { 0.0 };
+    let mouse_aim_button = if mouse.buttons & 0x02 != 0 { 1.0 } else { 0.0 };
     PadState {
         buttons: FALLBACK_BUTTONS
             .iter()
             .filter(|(vk, _)| on(*vk) != 0.0)
             .fold(0, |all, (_, bit)| all | bit),
-        left_trigger: on(b'Z'),
-        right_trigger: on(b'C'),
+        left_trigger: on(b'Z').max(mouse_aim_button),
+        right_trigger: on(b'C').max(mouse_fire),
         left_x: on(b'D') - on(b'A'),
         left_y: on(b'W') - on(b'S'),
-        right_x: on(b'L') - on(b'J'),
-        right_y: on(b'I') - on(b'K'),
+        // IJKL remain available as an alternate keyboard camera; the mouse
+        // supplies relative camera motion for the GTA-style PC layout.
+        right_x: (on(b'L') - on(b'J') + mouse_aim.0).clamp(-1.0, 1.0),
+        right_y: (on(b'I') - on(b'K') + mouse_aim.1).clamp(-1.0, 1.0),
     }
 }
 
@@ -455,14 +469,15 @@ impl Hub {
 
     /// Reads the host once; device callbacks run on the calling thread.
     fn poll(&self) {
-        let (pads, keys, mouse) = {
+        let (pads, keys, mouse, mouse_aim) = {
             let mut source = lock(&self.source);
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
             let keys = source.keys();
             let mouse = source.mouse();
-            (pads, keys, mouse)
+            let mouse_aim = source.mouse_aim();
+            (pads, keys, mouse, mouse_aim)
         };
-        let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse);
+        let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse, mouse_aim);
         self.deliver(events);
     }
 
@@ -509,11 +524,12 @@ impl State {
         pads: [Option<PadState>; PADS],
         keys: Vec<KeyState>,
         mouse: MouseState,
+        mouse_aim: (f32, f32),
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         if one_pad {
-            let pad = pads.into_iter().flatten().fold(fallback(&keys), merged);
+            let pad = pads.into_iter().flatten().fold(fallback(&keys, mouse, mouse_aim), merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
             self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
             self.update(devices, MOUSE, Some(Value::Mouse(mouse)), now, &mut events);
@@ -523,7 +539,7 @@ impl State {
         for (slot, pad) in pads.into_iter().enumerate() {
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
         }
-        let fallback = (!any_pad).then(|| Value::Pad(fallback(&keys)));
+        let fallback = (!any_pad).then(|| Value::Pad(fallback(&keys, mouse, mouse_aim)));
         self.update(devices, FALLBACK, fallback, now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         self.update(devices, MOUSE, Some(Value::Mouse(mouse)), now, &mut events);
@@ -593,6 +609,9 @@ fn host() -> Box<dyn Source> {
         }
         fn mouse(&mut self) -> MouseState {
             MouseState::default()
+        }
+        fn mouse_aim(&mut self) -> (f32, f32) {
+            (0.0, 0.0)
         }
         fn rumble(&mut self, _: usize, _: u16, _: u16) {}
     }
@@ -1225,6 +1244,7 @@ mod host {
         last_mouse: Option<(i32, i32)>,
         last_raw_mouse: Option<(i64, i64)>,
         mouse_state: MouseState,
+        pad_mouse_aim: (f32, f32),
     }
 
     impl Source for Host {
@@ -1286,9 +1306,11 @@ mod host {
         fn mouse(&mut self) -> MouseState {
             let mut point = POINT { x: 0, y: 0 };
             let has_position = unsafe { GetCursorPos(&mut point) } != 0;
+            let (mut delta_x, mut delta_y) = (0i64, 0i64);
             if !focused() {
                 self.last_mouse = None;
                 self.last_raw_mouse = None;
+                self.pad_mouse_aim = (0.0, 0.0);
                 self.mouse_state.buttons = 0;
                 self.mouse_state.positions = 0;
                 return self.mouse_state;
@@ -1300,19 +1322,28 @@ mod host {
             }
             if let Some((raw_x, raw_y)) = victory_gpu::raw_mouse_total() {
                 if let Some((last_x, last_y)) = self.last_raw_mouse.replace((raw_x, raw_y)) {
-                    self.mouse_state.position_x = self.mouse_state.position_x.saturating_add(raw_x - last_x);
-                    self.mouse_state.position_y = self.mouse_state.position_y.saturating_add(raw_y - last_y);
+                    delta_x = raw_x - last_x;
+                    delta_y = raw_y - last_y;
+                    self.mouse_state.position_x = self.mouse_state.position_x.saturating_add(delta_x);
+                    self.mouse_state.position_y = self.mouse_state.position_y.saturating_add(delta_y);
                 }
                 self.last_mouse = None;
             } else if has_position {
                 if let Some((last_x, last_y)) = self.last_mouse.replace((point.x, point.y)) {
-                    self.mouse_state.position_x = self.mouse_state.position_x
-                        .saturating_add(i64::from(point.x) - i64::from(last_x));
-                    self.mouse_state.position_y = self.mouse_state.position_y
-                        .saturating_add(i64::from(point.y) - i64::from(last_y));
+                    delta_x = i64::from(point.x) - i64::from(last_x);
+                    delta_y = i64::from(point.y) - i64::from(last_y);
+                    self.mouse_state.position_x = self.mouse_state.position_x.saturating_add(delta_x);
+                    self.mouse_state.position_y = self.mouse_state.position_y.saturating_add(delta_y);
                 }
                 self.last_raw_mouse = None;
             }
+            // One 8 ms sample becomes a short right-stick impulse. Mouse
+            // button 1 fires; button 2 aims, matching the default PC layout.
+            const MOUSE_STICK_SCALE: f32 = 0.025;
+            self.pad_mouse_aim = (
+                (delta_x as f32 * MOUSE_STICK_SCALE).clamp(-1.0, 1.0),
+                (-(delta_y as f32) * MOUSE_STICK_SCALE).clamp(-1.0, 1.0),
+            );
             // GameInput button flags: left, right, middle, button 4, button 5.
             let down = |vk: i32| unsafe { GetAsyncKeyState(vk) } < 0;
             self.mouse_state.buttons = u32::from(down(0x01))
@@ -1324,6 +1355,10 @@ mod host {
             self.mouse_state.wheel_x = wheel_x;
             self.mouse_state.wheel_y = wheel_y;
             self.mouse_state
+        }
+
+        fn mouse_aim(&mut self) -> (f32, f32) {
+            self.pad_mouse_aim
         }
 
         fn rumble(&mut self, slot: usize, low: u16, high: u16) {
@@ -1426,6 +1461,7 @@ mod tests {
         pads: [Option<PadState>; PADS],
         keys: Vec<KeyState>,
         mouse: MouseState,
+        mouse_aim: (f32, f32),
         rumble: Vec<(usize, u16, u16)>,
     }
 
@@ -1440,6 +1476,9 @@ mod tests {
         }
         fn mouse(&mut self) -> MouseState {
             self.0.lock().unwrap().mouse
+        }
+        fn mouse_aim(&mut self) -> (f32, f32) {
+            self.0.lock().unwrap().mouse_aim
         }
         fn rumble(&mut self, slot: usize, low: u16, high: u16) {
             self.0.lock().unwrap().rumble.push((slot, low, high));
@@ -1463,6 +1502,23 @@ mod tests {
             virtual_key,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn gta_pc_keyboard_and_mouse_map_to_the_virtual_gamepad() {
+        let keys = [
+            key(b'W'), key(b'D'), key(0xA0), key(0xA2), key(b'Q'),
+            key(b'F'), key(0x09), key(0x20), key(b'R'), key(b'V'), key(b'E'),
+        ];
+        let mouse = MouseState { buttons: 0x03, ..Default::default() };
+        let state = fallback(&keys, mouse, (0.6, -0.4));
+        assert_eq!(
+            state.buttons,
+            A | LEFT_STICK | RIGHT_SHOULDER | Y | LEFT_SHOULDER | X | VIEW | B
+        );
+        assert_eq!((state.left_x, state.left_y), (1.0, 1.0));
+        assert_eq!((state.right_x, state.right_y), (0.6, -0.4));
+        assert_eq!((state.left_trigger, state.right_trigger), (1.0, 1.0));
     }
 
     #[test]
