@@ -199,6 +199,46 @@ if (($performanceProfile -or !(Test-Path -LiteralPath $victory -PathType Leaf)) 
 }
 if (-not (Test-Path $victory)) { Write-Host "No $victory. Build it first (README.md)."; return }
 if (-not (Test-Path $Exe)) { Write-Host "No $Exe."; return }
+
+# Find the existing title settings file automatically when the caller did not
+# pass -SettingsFile. Do not create a new XML or guess when multiple files exist.
+if (-not $SettingsFile -and $performanceProfile) {
+    $settingsRoots = New-Object 'System.Collections.Generic.List[string]'
+    $exeDirectory = Split-Path -Parent (Resolve-Path -LiteralPath $Exe).Path
+    $adjacentSettings = Join-Path $exeDirectory 'settings.xml'
+    if (Test-Path -LiteralPath $adjacentSettings -PathType Leaf) {
+        $SettingsFile = $adjacentSettings
+    }
+
+    $configPath = Join-Path $PSScriptRoot '..\victory.toml'
+    if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+        $dataLine = Get-Content -LiteralPath $configPath |
+            Where-Object { $_ -match '^\s*data_dir\s*=' } |
+            Select-Object -Last 1
+        if ($dataLine -match '^\s*data_dir\s*=\s*[''"]([^''"]+)[''"]') {
+            $settingsRoots.Add($Matches[1])
+        }
+    }
+    if ($env:LOCALAPPDATA) {
+        $settingsRoots.Add((Join-Path $env:LOCALAPPDATA 'victory\data'))
+    }
+
+    if (-not $SettingsFile) {
+        $foundSettings = @()
+        foreach ($root in ($settingsRoots | Select-Object -Unique)) {
+            if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+            $foundSettings += Get-ChildItem -LiteralPath $root -Filter 'settings.xml' -File -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty FullName -First 20
+        }
+        $foundSettings = @($foundSettings | Select-Object -Unique)
+        if ($foundSettings.Count -eq 1) {
+            $SettingsFile = $foundSettings[0]
+            Write-Host "Existing title settings detected: $SettingsFile" -ForegroundColor Green
+        } elseif ($foundSettings.Count -gt 1) {
+            Write-Warning ("Found multiple settings.xml files; not changing any of them. Pass -SettingsFile explicitly to choose one. Candidates: " + ($foundSettings -join '; '))
+        }
+    }
+}
 if ($SettingsFile) { $SettingsFile = (Resolve-Path -LiteralPath $SettingsFile -ErrorAction Stop).Path }
 if ($PrepareOnly) {
     [pscustomobject]@{
