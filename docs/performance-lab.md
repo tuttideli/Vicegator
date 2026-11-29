@@ -1,42 +1,36 @@
-# Vicegator Performance Lab (first iteration)
+# Vicegator Performance Lab
 
-The Performance Lab is an **external, read-only monitor** for Windows PowerShell 5.1. It does not inject into the game, hook Direct3D, change game settings, or alter the launcher. The first iteration provides an always-on-top WinForms overlay and a CSV log.
+The Performance Lab is an external, read-only console sampler for Windows PowerShell 5.1. It does not inject into the game, hook Direct3D, create an overlay/window, change game settings, or alter the launcher. It prints one compact line per sample and appends the same data to CSV.
 
 ## Start
 
 From the repository root, while the game is running:
 
-```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\performance-lab.ps1
-```
 
-The default target process is `game_scarlett_master.exe` (without the extension in the process name). Override it if your executable has a different name:
+The default target process is game_scarlett_master.exe (without the extension in the process name). Override it if your executable has a different name:
 
-```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\performance-lab.ps1 -ProcessName 'game_scarlett_master'
-```
 
-The overlay is always on top. Close its window to stop monitoring. The log is written to `logs/performance-lab.csv`.
+Press Ctrl+C to stop. The log is written to logs/performance-lab.csv. There is no floating panel or in-game FPS counter.
 
 ## Metrics and limitations
 
-The first iteration samples once per second:
+The sampler runs once per second by default:
 
 - Game process CPU time (normalized across logical processors).
 - Game process working-set memory.
-- Total system RAM pressure.
+- System RAM usage, available RAM, and available commit headroom.
 - Per-process 3D engine utilization when Windows exposes the GPU Engine performance counter.
 - Dedicated and shared GPU memory counters when Windows exposes them. These adapter-memory counters are system-wide, not guaranteed to be RX 7600-only.
 
-**FPS and frame time:** these are intentionally not guessed from CPU/GPU usage. To populate them, supply a live CSV produced by PresentMon with columns `Application` or `ProcessID` and `MsBetweenPresents` (or `FrameTime`):
+FPS and frame time are not guessed from CPU/GPU usage. To populate these columns, supply a live CSV produced by PresentMon with columns Application or ProcessID and MsBetweenPresents (or FrameTime):
 
-```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\performance-lab.ps1 -PresentMonCsv 'C:\path\to\presentmon.csv'
-```
 
-PresentMon versions differ in their command-line and CSV schemas. Start PresentMon separately and verify that its CSV is being updated and contains the target game's process. If the schema does not match, FPS will remain unavailable while the other telemetry continues.
+PresentMon versions differ in their command-line and CSV schemas. Start PresentMon separately and verify that its CSV is being updated and contains the target game's process. If the schema does not match, the FPS and frame-time columns remain empty while the other telemetry continues.
 
-GPU temperature, clock, power, per-adapter VRAM attribution, visual quality scoring, screenshots, and automatic tuning are not part of this first iteration. Windows does not expose all of those consistently through the built-in PowerShell/CIM providers. Use a trusted hardware monitor for temperature/clock validation and share screenshots or captured logs for visual review.
+GPU temperature, clock, power, per-adapter VRAM attribution, visual quality scoring, screenshots, and automatic tuning are not part of this sampler. Use a trusted hardware monitor for temperature/clock validation and share captured logs or screenshots for visual review.
 
 ## Interpretation
 
