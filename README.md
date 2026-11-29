@@ -1,11 +1,15 @@
-# Dark VIctory
+# Vicegator
 
-**A Dark fork of VIctory for Radeon RX 6600 and Intel Core i7-14700KF.**
+**An independent Dark VIctory continuation, now targeting Radeon RX 7600 and 16 GB system RAM.**
 
-Dark VIctory is a compatibility layer that runs an Xbox Series title on Windows
-from files the user supplies. This fork focuses on making the translation layer
-faster and more memory-efficient on mid-range AMD hardware, while keeping the
-upstream architecture and credits intact.
+Vicegator is a compatibility layer that runs an Xbox Series title on Windows
+from files the user supplies. This fork focuses on improving performance,
+input support and visual quality on the Radeon RX 7600 while keeping the
+upstream architecture, history and credits intact.
+
+The RX 7600 / 16 GB target is supplied by the project owner and is **not yet a
+verified benchmark machine**. The original RX 6600 results below remain
+historical reference data, not Vicegator RX 7600 results.
 
 **This repository contains no game files, code, or assets.** You need your own
 copy of the game. This project is not affiliated with or endorsed by the game's
@@ -21,7 +25,7 @@ stretches on the RX 6600 reference machine below. Those stretches rendered about
 All performance numbers here are self-reported measurements from one machine.
 They are not guarantees for other scenes, drivers, or systems.
 
-## Verified reference machine
+## Historical reference machine (inherited Dark VIctory measurements)
 
 | Component | Tested configuration |
 |---|---|
@@ -33,11 +37,12 @@ They are not guarantees for other scenes, drivers, or systems.
 | Console profile | Xbox Series S |
 | Ray tracing | Off by default |
 
-## Current milestone
+## Historical benchmark and current Vicegator target
 
-The November 28, 2026 open-world playtest used the Series S profile at
-1920×1080 borderless, Ultra Low graphics, FSR 4 Quality, frame generation and
-shader warm-up. Streaming and scene complexity still affect frame rate.
+The November 28, 2026 open-world playtest was performed on the inherited
+RX 6600 reference machine, using the Series S profile at 1920×1080 borderless,
+Ultra Low graphics, FSR 4 Quality, frame generation and shader warm-up.
+Streaming and scene complexity still affect frame rate.
 
 A controlled A/B with the same save and settings confirmed
 `VICTORY_INPLACE=2` as the default: in-place title buffers produced **2–3 more
@@ -73,17 +78,31 @@ Historical milestone-15 measurements from the final map segment:
 | Lowest Windows commit headroom during loading | About 224 MiB |
 | VRAM headroom near the measured limit | About 200 MiB |
 
+Vicegator's target machine is a Radeon RX 7600 with 8 GB VRAM and 16 GB of
+system RAM. The first target profile is 1920×1080, Series S, FSR 4 Quality and
+frame generation when the signed AMD SDK is installed. The new default
+`rx7600-balanced` preset restores selected details compared with Ultra Low,
+while leaving ray-traced shadows off and keeping the card-side cache bounded.
+The in-game telemetry panel was removed from the present path. Performance
+diagnostics should be collected externally so the game receives no extra
+overlay draw or texture copy from this tool.
+
+The project target—not a promise or a measured result—is to approach 30
+stable displayed FPS without confusing generated frames with native rendering.
+Validation must record native FPS, generated FPS, 1% lows, frametime, RAM,
+VRAM and visual quality on the same save and scene.
+
 The next validation target is:
 
-- Average native frame rate of at least **20 FPS**.
+- Average native frame rate of at least **20 FPS** on the inherited reference machine.
 - 95% of native frames at or below **55 ms**.
 - No crash during loading and at least 15 minutes in the map, including streaming.
 - Better Windows commit headroom than milestone-15.
 - Recorded RAM and VRAM peaks during loading.
 
-## What Dark VIctory changes
+## What Vicegator changes
 
-The Dark fork keeps the upstream VIctory foundation and adds focused work on:
+Vicegator keeps the upstream VIctory foundation and adds focused work on:
 
 - Bounded freshness proofs for repeated buffer-refresh checks.
 - Tracked 4 KiB descriptor synchronization with a full-scan fallback.
@@ -93,6 +112,7 @@ The Dark fork keeps the upstream VIctory foundation and adds focused work on:
 - Snapshot and host-window memory diagnostics.
 - Experimental upload-pool growth controls adapted from the Cool Fox fork.
 - Full HD output/fullscreen support and reproducible run-local save profiles.
+- GameInput keyboard and mouse state support alongside the existing XInput pad path.
 
 See [docs/findings.md](docs/findings.md) and the source comments for the detailed
 implementation and the meaning of each `VICTORY_...` switch.
@@ -105,14 +125,17 @@ implementation and the meaning of each `VICTORY_...` switch.
 - Rust toolchain pinned by `rust-toolchain.toml`.
 - MSVC build tools and Windows SDK.
 - Your own dump of the title and its archives.
-- 24 GB RAM was used for the RX 6600 baseline; **32 GB is recommended** for
-  additional headroom during streaming and loading.
+- The inherited RX 6600 test used 23.76 GB RAM available to Windows.
+- The RX 7600 target has 16 GB system RAM, so memory headroom must be measured
+  carefully; the profile deliberately does not blindly increase GPU cache caps.
+- **32 GB system RAM is recommended** for additional headroom during streaming
+  and loading.
 
 ## Build and run
 
 ```powershell
-git clone https://github.com/darksidexc/Dark-Victory-RX6600-I714700KF-VI.git
-cd Dark-Victory-RX6600-I714700KF-VI
+git clone https://github.com/tuttideli/Vicegator.git
+cd Vicegator
 copy victory.example.toml victory.toml
 # Edit victory.toml and set game_dir, cache_dir, and data_dir for your machine.
 
@@ -120,25 +143,35 @@ cargo build --locked --profile diag -p victory --features diagnostics --target-d
 .\scripts\play.ps1 -Exe '<path-to-your-title-executable>' -SettingsFile '<path-to-session-settings.xml>'
 ```
 
-The Series S performance profile defaults to Full HD borderless,
-shader warm-up, Stage 3 submission, **in-place title buffers
-(`VICTORY_INPLACE=2` by default)**, recorded buffer dependencies, texture prefetch
-and partial texture uploads. It uses FSR 4 and frame generation when the signed
-AMD SDK 2.4 is available. Pass the session's settings XML under the configured
-`data_dir` with `-SettingsFile` to apply Ultra Low graphics and FSR Quality. Pass
-`-FidelityFxDir <path-to-signedbin>` to select your SDK installation.
+The Series S launcher now starts from the measured Dark VIctory
+baseline: Full HD borderless, shader warm-up, Stage 3 submission, in-place
+title buffers (`VICTORY_INPLACE=2`), six landing workers, a 4 MiB minimum
+card-buffer threshold, and bounded 768/256 MiB card-buffer caps. The
+experimental RX 7600 profile (four workers in several independent pools and a
+64 KiB buffer threshold) remains opt-in until a controlled test proves it is
+faster on the target PC. The graphics preset defaults to `game-default`;
+choose a preset explicitly with `-SettingsFile` when you intend to change the
+game's XML settings. Pass `-FidelityFxDir <path-to-signedbin>` to select the
+AMD SDK. The baseline keeps the renderer's existing in-place 32-bit graphics-heap
+path enabled, matching Dark VIctory. `-NoPortConstants` disables it for an
+A/B test. `-WindowKB 256` narrows memory windows from the baseline 4 MiB grid.
+Test the smaller grid separately; neither is assumed faster on every scene.
+`-Resolution 1280x720` can be paired with FidelityFX upscaling to reduce the
+title's render target size. See [the CPU/GPU tuning notes](docs/rx7600-r55600x-performance.md).
+Pass `-FidelityFxDir <path-to-signedbin>` to select your SDK installation.
 `-Native` selects the original path, `-NoFrameGeneration` keeps
 FidelityFX upscaling active, and `-Windowed` opens a window up to 1600×900.
 See [the FidelityFX setup](docs/fidelityfx.md).
 
-For the Dark Full HD/fullscreen profile:
+For Full HD fullscreen (frame generation is disabled by the launcher in this mode):
 
 ```powershell
 .\scripts\play.ps1 -Exe '<path-to-your-title-executable>' -Fullscreen
 ```
 
 Use `scripts\play.ps1 -Safe` when diagnosing a new problem. Ray tracing is opt-in
-with `-RayTracing`; the validated Dark baseline keeps it off.
+with `-RayTracing`; the RX 7600 baseline keeps it off until an A/B proves that
+its visual gain is worth the frame-time cost.
 
 Before the first run, shader and pipeline preparation can be done ahead of time:
 
@@ -160,11 +193,19 @@ Upstream command reference:
 - A new driver or build can stutter while pipelines are created.
 - Full HD scene-buffer dimensions are logged because output size alone does not
   prove every internal 3D pass is rendering at 1920×1080.
+- Keyboard/mouse input is exposed through GameInput, but the title must poll and
+  implement the corresponding PC actions; the bridge cannot invent a PC control
+  mapping the title does not contain. Relative mouse motion uses Windows Raw Input
+  when the host can register its own window without replacing another receiver;
+  otherwise it falls back to cursor-position deltas. Vertical/horizontal wheel
+  messages are also passed through. Cursor capture/hiding, sensitivity, smoothing
+  and key rebinding remain unfinished.
 
 ## Credits
 
-Dark VIctory is a tree of other people's work with more on top. Upstream history
-and authorship remain acknowledged.
+Vicegator is a continuation of a tree of other people's work. Upstream history
+and authorship remain acknowledged; the original Dark VIctory measurements and
+attributions are retained as historical context.
 
 - **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and contributors:
   loader, runtime services, Direct3D 12 back end, and shader recompiler.
@@ -184,7 +225,8 @@ and authorship remain acknowledged.
   and memory-admission work adapted for the Dark experiments.
 - **[XCL](https://github.com/ivall/xcl)** was studied for platform behavior; no XCL
   code is included here.
-- Dark fork maintenance and RX 6600/i7-14700KF tuning: **darksidexc**.
+- Original Dark VIctory maintenance and RX 6600 reference tuning: **darksidexc**.
+- Vicegator RX 7600 target profile and integration work: **tuttideli**.
 
 ## License
 

@@ -9,8 +9,13 @@
 # -NoFrameGeneration   keep FidelityFX upscaling and disable interpolation
 # -FidelityFxDir       AMD SDK 2.4 signedbin folder if installed elsewhere
 # -WarmShaders  warm up to 128 previously used pipelines before running
-# -SettingsFile apply Ultra Low and FSR Quality to the supplied session settings.xml
-# -More         other settings: -More @{VICTORY_PANEL='1'}
+# -HardwareProfile generic (Dark VIctory baseline) or r5-5600x-rx7600
+# -GraphicsPreset game-default (default), rx7600-balanced, or ultra-low
+# -Resolution 1280x720, 1600x900 or 1920x1080 (FSR can upscale lower input)
+# -NoPortConstants turn off the Dark VIctory in-place 32-bit graphics heap path
+# -WindowKB 4096 (baseline), 1024, 256 or 64 for the memory-window grid
+# -SettingsFile apply the selected graphics preset to a session settings.xml
+# -More         optional runtime overrides
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
     [Parameter(Mandatory)][string]$Exe,
@@ -26,12 +31,17 @@ param(
     [ValidateSet('auto', 'fsr3', 'fsr4')][string]$Upscaler = 'fsr4',
     [string]$FidelityFxDir,
     [string]$SettingsFile,
+    [ValidateSet('1280x720', '1600x900', '1920x1080')][string]$Resolution = '1920x1080',
+    [switch]$NoPortConstants,
+    [ValidateSet(64, 256, 1024, 4096)][int]$WindowKB = 4096,
+    [ValidateSet('r5-5600x-rx7600', 'generic')][string]$HardwareProfile = 'generic',
+    [ValidateSet('rx7600-balanced', 'ultra-low', 'game-default')][string]$GraphicsPreset = 'rx7600-balanced',
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
     [hashtable]$More = @{}
 )
 $performanceProfile = !$Native -and !$Safe -and $ConsoleProfile -eq 'series-s'
 $settings = @{
-    VICTORY_DISPLAY_MODE = '1920x1080'
+    VICTORY_DISPLAY_MODE = $Resolution
     VICTORY_BORDERLESS = if ($Fullscreen -or $Windowed -or $ConsoleProfile -ne 'series-s') { '0' } else { '1' }
     VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_RELAY = '2'; VICTORY_WIDE_BACK = '1'; VICTORY_CARD_REHASH_RUNS = '1'
     VICTORY_JOIN_COPIES = '1'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_RELAY_COPY = '1'; VICTORY_CARD_STEPS = '2'
@@ -70,40 +80,113 @@ if ($performanceProfile) {
     $settings.VICTORY_FRAME_SAMPLES = '0'
     $settings.VICTORY_PIPELINE_BOOK = '0'
     $settings.VICTORY_MEMORY_MAP = '0'
-    $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::resource_usage=info,victory_gpu::pipeline_completeness=info,victory_gpu::framegen=info,victory_gpu::framegen::external=info,victory_gpu::upscale=info'
+    $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::port=info,victory_hle::modules::xmem=info,victory_gpu::resource_usage=info,victory_gpu::pipeline_completeness=info,victory_gpu::framegen=info,victory_gpu::framegen::external=info,victory_gpu::upscale=info'
+    # Restore the measured Dark VIctory baseline first. The experimental
+    # RX 7600 profile (4 workers in four independent pools and 64 KiB
+    # small-buffer residency) is opt-in until an A/B proves it helps this PC.
     $settings.VICTORY_CARD_BUFFERS_MB = '768'
     $settings.VICTORY_CARD_BUFFERS_MIN_KB = '4096'
     $settings.VICTORY_CARD_SMALL_MB = '256'
     $settings.VICTORY_UNDER_WIDE = '0'
     $settings.VICTORY_LAND_ECHO = '0'
-    $settings.VICTORY_LAND_THREADS = '6'
-    if (-not $FidelityFxDir) { $FidelityFxDir = $env:VICTORY_FFX_DIR }
-    if (-not $FidelityFxDir -and $env:LOCALAPPDATA) {
-        $FidelityFxDir = Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
+    $settings.VICTORY_WINDOW_KB = "$WindowKB"
+    if ($NoPortConstants) { $settings.VICTORY_PORT_CONSTANTS = '0' }
+    if ($HardwareProfile -eq 'r5-5600x-rx7600') {
+        $settings.VICTORY_LAND_THREADS = '4'
+        $settings.VICTORY_UNDER_THREADS = '4'
+        $settings.VICTORY_VIEW_THREADS = '4'
+        $settings.VICTORY_WIDE_THREADS = '4'
+        $settings.VICTORY_CARD_BUFFERS_MIN_KB = '64'
+    } else {
+        # Same worker/buffer threshold as Dark VIctory's measured launcher.
+        $settings.VICTORY_LAND_THREADS = '6'
     }
-    $sdk = if ($FidelityFxDir) { Resolve-Path -LiteralPath $FidelityFxDir -ErrorAction SilentlyContinue }
     $frameGeneration = -not ($NoFrameGeneration -or $Fullscreen)
-    $names = @('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll')
-    if ($frameGeneration) { $names += 'amd_fidelityfx_framegeneration_dx12.dll' }
-    if ($sdk) {
-        foreach ($name in $names) {
-            $file = Join-Path $sdk.Path $name
-            $signature = if (Test-Path -LiteralPath $file -PathType Leaf) {
-                Get-AuthenticodeSignature -LiteralPath $file
-            }
-            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Advanced Micro Devices') {
-                $sdk = $null
+    # Accept either signedbin itself or the SDK root. Search the usual
+    # install/download folders when the user already has SDK 2.4 installed.
+    $candidateDirs = New-Object 'System.Collections.Generic.List[string]'
+    $locations = @()
+    if ($FidelityFxDir) { $locations += $FidelityFxDir }
+    if ($env:VICTORY_FFX_DIR) { $locations += $env:VICTORY_FFX_DIR }
+    if ($env:LOCALAPPDATA) {
+        $locations += (Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin')
+    }
+    if ($env:USERPROFILE) {
+        $locations += (Join-Path $env:USERPROFILE 'Desktop\FidelityFX-SDK-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin')
+    }
+    foreach ($location in $locations) {
+        if (-not (Test-Path -LiteralPath $location -PathType Container)) { continue }
+        $resolvedLocation = (Resolve-Path -LiteralPath $location -ErrorAction SilentlyContinue).Path
+        if (-not $resolvedLocation) { continue }
+        if (Test-Path -LiteralPath (Join-Path $resolvedLocation 'amd_fidelityfx_loader_dx12.dll') -PathType Leaf) {
+            $candidateDirs.Add($resolvedLocation)
+            continue
+        }
+        $loaderHit = Get-ChildItem -LiteralPath $resolvedLocation -Filter 'amd_fidelityfx_loader_dx12.dll' -File -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($loaderHit) { $candidateDirs.Add($loaderHit.DirectoryName) }
+    }
+
+    if ($candidateDirs.Count -eq 0) {
+        $searchRoots = @()
+        if ($env:USERPROFILE) {
+            $searchRoots += @(
+                (Join-Path $env:USERPROFILE 'Desktop'),
+                (Join-Path $env:USERPROFILE 'Downloads'),
+                (Join-Path $env:USERPROFILE 'Documents')
+            )
+        }
+        if ($env:LOCALAPPDATA) {
+            $searchRoots += @(
+                (Join-Path $env:LOCALAPPDATA 'victory'),
+                (Join-Path $env:LOCALAPPDATA 'AMD')
+            )
+        }
+        if ($env:ProgramFiles) { $searchRoots += (Join-Path $env:ProgramFiles 'AMD') }
+        $searchRoots += @('C:\AMD', 'D:\AMD')
+        foreach ($root in ($searchRoots | Select-Object -Unique)) {
+            if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+            $loaderHit = Get-ChildItem -LiteralPath $root -Filter 'amd_fidelityfx_loader_dx12.dll' -File -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($loaderHit) {
+                $candidateDirs.Add($loaderHit.DirectoryName)
                 break
             }
         }
     }
+
+    function Test-AmdSignedDll([string]$File) {
+        if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $false }
+        $signature = Get-AuthenticodeSignature -LiteralPath $File
+        return ($signature.Status -eq 'Valid' -and
+            $null -ne $signature.SignerCertificate -and
+            $signature.SignerCertificate.Subject -match 'Advanced Micro Devices')
+    }
+
+    $sdk = $null
+    foreach ($candidate in ($candidateDirs | Select-Object -Unique)) {
+        $loader = Join-Path $candidate 'amd_fidelityfx_loader_dx12.dll'
+        $upscaler = Join-Path $candidate 'amd_fidelityfx_upscaler_dx12.dll'
+        if ((Test-AmdSignedDll $loader) -and (Test-AmdSignedDll $upscaler)) {
+            $sdk = $candidate
+            break
+        }
+    }
+
     if ($sdk) {
-        $settings.VICTORY_FFX_DIR = $sdk.Path
+        $frameGenerationEnabled = $frameGeneration
+        $frameDll = Join-Path $sdk 'amd_fidelityfx_framegeneration_dx12.dll'
+        if ($frameGenerationEnabled -and -not (Test-AmdSignedDll $frameDll)) {
+            $frameGenerationEnabled = $false
+            Write-Warning 'FidelityFX upscaling is available, but the signed 3.x frame-generation DLL is missing or invalid; continuing with upscaling only.'
+        }
+        $settings.VICTORY_FFX_DIR = $sdk
         $settings.VICTORY_FFX_UPSCALER = $Upscaler
-        $settings.VICTORY_FRAMEGEN = if ($frameGeneration) { '1' } else { '0' }
+        $settings.VICTORY_FRAMEGEN = if ($frameGenerationEnabled) { '1' } else { '0' }
         if ($WarmShaders -and $Upscaler -eq 'fsr4') { $settings.VICTORY_FFX_WARM = '1' }
+        Write-Host "AMD FidelityFX SDK validated: $sdk" -ForegroundColor Green
     } else {
-        Write-Warning 'AMD-signed FidelityFX SDK 2.4 DLLs were not found. Starting with the original presentation path.'
+        Write-Warning 'AMD-signed FidelityFX loader/upscaler DLLs were not found. Pass -FidelityFxDir with the SDK signedbin folder; starting with the original presentation path.'
     }
 }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
@@ -116,6 +199,46 @@ if (($performanceProfile -or !(Test-Path -LiteralPath $victory -PathType Leaf)) 
 }
 if (-not (Test-Path $victory)) { Write-Host "No $victory. Build it first (README.md)."; return }
 if (-not (Test-Path $Exe)) { Write-Host "No $Exe."; return }
+
+# Find the existing title settings file automatically when the caller did not
+# pass -SettingsFile. Do not create a new XML or guess when multiple files exist.
+if (-not $SettingsFile -and $performanceProfile) {
+    $settingsRoots = New-Object 'System.Collections.Generic.List[string]'
+    $exeDirectory = Split-Path -Parent (Resolve-Path -LiteralPath $Exe).Path
+    $adjacentSettings = Join-Path $exeDirectory 'settings.xml'
+    if (Test-Path -LiteralPath $adjacentSettings -PathType Leaf) {
+        $SettingsFile = $adjacentSettings
+    }
+
+    $configPath = Join-Path $PSScriptRoot '..\victory.toml'
+    if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+        $dataLine = Get-Content -LiteralPath $configPath |
+            Where-Object { $_ -match '^\s*data_dir\s*=' } |
+            Select-Object -Last 1
+        if ($dataLine -match '^\s*data_dir\s*=\s*[''"]([^''"]+)[''"]') {
+            $settingsRoots.Add($Matches[1])
+        }
+    }
+    if ($env:LOCALAPPDATA) {
+        $settingsRoots.Add((Join-Path $env:LOCALAPPDATA 'victory\data'))
+    }
+
+    if (-not $SettingsFile) {
+        $foundSettings = @()
+        foreach ($root in ($settingsRoots | Select-Object -Unique)) {
+            if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+            $foundSettings += Get-ChildItem -LiteralPath $root -Filter 'settings.xml' -File -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty FullName -First 20
+        }
+        $foundSettings = @($foundSettings | Select-Object -Unique)
+        if ($foundSettings.Count -eq 1) {
+            $SettingsFile = $foundSettings[0]
+            Write-Host "Existing title settings detected: $SettingsFile" -ForegroundColor Green
+        } elseif ($foundSettings.Count -gt 1) {
+            Write-Warning ("Found multiple settings.xml files; not changing any of them. Pass -SettingsFile explicitly to choose one. Candidates: " + ($foundSettings -join '; '))
+        }
+    }
+}
 if ($SettingsFile) { $SettingsFile = (Resolve-Path -LiteralPath $SettingsFile -ErrorAction Stop).Path }
 if ($PrepareOnly) {
     [pscustomobject]@{
@@ -134,13 +257,38 @@ if ($PrepareOnly) {
         upload_ahead = $settings.VICTORY_UPLOAD_AHEAD -eq '1'
         partial_texture_uploads = $settings.VICTORY_PARTIAL_TEXTURE_UPLOADS -eq '1'
         settings_file = $SettingsFile
-        ultra_low = [bool]($performanceProfile -and $SettingsFile)
+        hardware_profile = $HardwareProfile
+        cpu_worker_landing = $settings.VICTORY_LAND_THREADS
+        cpu_worker_under = $settings.VICTORY_UNDER_THREADS
+        cpu_worker_views = $settings.VICTORY_VIEW_THREADS
+        cpu_worker_wide = $settings.VICTORY_WIDE_THREADS
+        card_buffer_min_kib = $settings.VICTORY_CARD_BUFFERS_MIN_KB
+        card_buffer_max_mib = $settings.VICTORY_CARD_BUFFERS_MB
+        card_small_max_mib = $settings.VICTORY_CARD_SMALL_MB
+        graphics_preset = if ($performanceProfile -and $SettingsFile) { $GraphicsPreset } else { 'unchanged' }
+        hud_enabled = $false
+        resolution = $Resolution
+        port_constants = $settings.VICTORY_PORT_CONSTANTS -eq '1'
+        window_kb = $settings.VICTORY_WINDOW_KB
         borderless = $settings.VICTORY_BORDERLESS -eq '1' -and $settings.VICTORY_FULLSCREEN -ne '1'
     } | ConvertTo-Json
     return
 }
+if ($performanceProfile -and -not $SettingsFile -and $GraphicsPreset -ne 'game-default') {
+    Write-Warning 'The graphics preset was selected but no -SettingsFile was supplied; game XML graphics settings were left unchanged.'
+}
 if ($performanceProfile -and $SettingsFile) {
-    & (Join-Path $PSScriptRoot 'set-low-graphics.ps1') -SettingsFile $SettingsFile -ReduceSceneDetail -FsrQuality
+    switch ($GraphicsPreset) {
+        'rx7600-balanced' {
+            & (Join-Path $PSScriptRoot 'set-rx7600-balanced.ps1') -SettingsFile $SettingsFile
+        }
+        'ultra-low' {
+            & (Join-Path $PSScriptRoot 'set-low-graphics.ps1') -SettingsFile $SettingsFile -ReduceSceneDetail -FsrQuality
+        }
+        'game-default' {
+            Write-Host 'Leaving the session graphics settings unchanged.'
+        }
+    }
 }
 
 # (Other settings left over in this window go; where your files are stays.)
