@@ -147,11 +147,11 @@ trait Source: Send {
 }
 
 fn fallback(keys: &[KeyState], mouse: MouseState, mouse_aim: (f32, f32)) -> PadState {
-    let on = |vk: u8| {
+    let on = |vk: u8| -> f32 {
         if keys.iter().any(|k| k.virtual_key == vk) {
-            1.0
+            1.0_f32
         } else {
-            0.0
+            0.0_f32
         }
     };
     // GameInput mouse flags: bit 0 = left button, bit 1 = right button.
