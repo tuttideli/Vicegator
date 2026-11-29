@@ -48,7 +48,11 @@ https://thegta.wiki/wiki/controls-for-gta-v/
   Input; it can miss movement when the cursor is hidden, clipped or warped.
 - The wheel counters currently remain zero. Cursor clipping, cursor hiding,
   raw high-polling-rate deltas, sensitivity, smoothing and rebinding are not
-  implemented yet.
+  implemented yet. Windows Raw Input must be integrated by the owner of the
+  host window/message loop rather than registered casually from the HLE
+  input library: Windows permits one receiving window per raw-input device
+  class in a process, so a library registration can replace another
+  component's target window.
 
 The GameInput mouse state follows Microsoft's documented v1 layout. Microsoft
 also specifies that relative movement is cumulative between readings and that
