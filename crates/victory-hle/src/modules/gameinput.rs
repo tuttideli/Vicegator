@@ -67,7 +67,7 @@ const POLL: Duration = Duration::from_millis(8);
 
 /// The keyboard's stand-in gamepad (virtual key, button); README lists it.
 /// Sticks: W/A/S/D left, I/J/K/L right; triggers Z and C.
-const FALLBACK_BUTTONS: [(u8, u32); 21] = [
+const FALLBACK_BUTTONS: [(u8, u32); 22] = [
     (0x1B, MENU),            // Esc: pause/menu
     (0x09, LEFT_SHOULDER),   // Tab: weapon wheel
     (0x0D, A),               // Enter: confirm
@@ -88,7 +88,8 @@ const FALLBACK_BUTTONS: [(u8, u32); 21] = [
     (0xA3, LEFT_STICK),      // Right Ctrl: stealth
     (0xA4, DOWN),            // Left Alt: character wheel
     (b'V', VIEW),            // V: camera
-    (b'E', B),               // E: melee
+    (b'B', B),               // B: melee
+    (b'E', RIGHT),           // E: context / vehicle action
 ];
 
 /// A gamepad reading: triggers 0 to 1, sticks -1 to 1 (up positive).
@@ -160,7 +161,8 @@ fn fallback(keys: &[KeyState], mouse: MouseState, mouse_aim: (f32, f32)) -> PadS
         buttons: FALLBACK_BUTTONS
             .iter()
             .filter(|(vk, _)| on(*vk) != 0.0)
-            .fold(0, |all, (_, bit)| all | bit),
+            .fold(0, |all, (_, bit)| all | bit)
+            | if mouse.buttons & 0x04 != 0 { B } else { 0 },
         left_trigger: on(b'Z').max(mouse_aim_button),
         right_trigger: on(b'C').max(mouse_fire),
         left_x: on(b'D') - on(b'A'),
@@ -1508,13 +1510,13 @@ mod tests {
     fn gta_pc_keyboard_and_mouse_map_to_the_virtual_gamepad() {
         let keys = [
             key(b'W'), key(b'D'), key(0xA0), key(0xA2), key(b'Q'),
-            key(b'F'), key(0x09), key(0x20), key(b'R'), key(b'V'), key(b'E'),
+            key(b'F'), key(0x09), key(0x20), key(b'R'), key(b'V'), key(b'B'), key(b'E'),
         ];
-        let mouse = MouseState { buttons: 0x03, ..Default::default() };
+        let mouse = MouseState { buttons: 0x07, ..Default::default() };
         let state = fallback(&keys, mouse, (0.6, -0.4));
         assert_eq!(
             state.buttons,
-            A | LEFT_STICK | RIGHT_SHOULDER | Y | LEFT_SHOULDER | X | VIEW | B
+            A | LEFT_STICK | RIGHT_SHOULDER | Y | LEFT_SHOULDER | X | VIEW | B | RIGHT
         );
         assert_eq!((state.left_x, state.left_y), (1.0, 1.0));
         assert_eq!((state.right_x, state.right_y), (0.6, -0.4));
