@@ -11,6 +11,9 @@
 # -WarmShaders  warm up to 128 previously used pipelines before running
 # -HardwareProfile generic (Dark VIctory baseline) or r5-5600x-rx7600
 # -GraphicsPreset game-default (default), rx7600-balanced, or ultra-low
+# -Resolution 1280x720, 1600x900 or 1920x1080 (FSR can upscale lower input)
+# -PortConstants experimental in-place 32-bit graphics heap; off by default
+# -WindowKB 4096 (baseline), 1024, 256 or 64 for the memory-window grid
 # -SettingsFile apply the selected graphics preset to a session settings.xml
 # -More         optional runtime overrides
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
@@ -28,6 +31,9 @@ param(
     [ValidateSet('auto', 'fsr3', 'fsr4')][string]$Upscaler = 'fsr4',
     [string]$FidelityFxDir,
     [string]$SettingsFile,
+    [ValidateSet('1280x720', '1600x900', '1920x1080')][string]$Resolution = '1920x1080',
+    [switch]$PortConstants,
+    [ValidateSet(64, 256, 1024, 4096)][int]$WindowKB = 4096,
     [ValidateSet('r5-5600x-rx7600', 'generic')][string]$HardwareProfile = 'generic',
     [ValidateSet('rx7600-balanced', 'ultra-low', 'game-default')][string]$GraphicsPreset = 'game-default',
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
@@ -35,7 +41,7 @@ param(
 )
 $performanceProfile = !$Native -and !$Safe -and $ConsoleProfile -eq 'series-s'
 $settings = @{
-    VICTORY_DISPLAY_MODE = '1920x1080'
+    VICTORY_DISPLAY_MODE = $Resolution
     VICTORY_BORDERLESS = if ($Fullscreen -or $Windowed -or $ConsoleProfile -ne 'series-s') { '0' } else { '1' }
     VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_RELAY = '2'; VICTORY_WIDE_BACK = '1'; VICTORY_CARD_REHASH_RUNS = '1'
     VICTORY_JOIN_COPIES = '1'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_RELAY_COPY = '1'; VICTORY_CARD_STEPS = '2'
@@ -83,6 +89,12 @@ if ($performanceProfile) {
     $settings.VICTORY_CARD_SMALL_MB = '256'
     $settings.VICTORY_UNDER_WIDE = '0'
     $settings.VICTORY_LAND_ECHO = '0'
+    $settings.VICTORY_WINDOW_KB = "$WindowKB"
+    if ($PortConstants) {
+        # Experimental code already present in the renderer; falls back to
+        # normal mirrored buffers when the title's heap cannot be opened.
+        $settings.VICTORY_PORT_CONSTANTS = '1'
+    }
     if ($HardwareProfile -eq 'r5-5600x-rx7600') {
         $settings.VICTORY_LAND_THREADS = '4'
         $settings.VICTORY_UNDER_THREADS = '4'
@@ -164,6 +176,9 @@ if ($PrepareOnly) {
         card_small_max_mib = $settings.VICTORY_CARD_SMALL_MB
         graphics_preset = if ($performanceProfile -and $SettingsFile) { $GraphicsPreset } else { 'unchanged' }
         hud_enabled = $false
+        resolution = $Resolution
+        port_constants = $settings.VICTORY_PORT_CONSTANTS -eq '1'
+        window_kb = $settings.VICTORY_WINDOW_KB
         borderless = $settings.VICTORY_BORDERLESS -eq '1' -and $settings.VICTORY_FULLSCREEN -ne '1'
     } | ConvertTo-Json
     return
