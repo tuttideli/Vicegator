@@ -78,8 +78,21 @@ if ($performanceProfile) {
     $settings.VICTORY_LAND_ECHO = '0'
     $settings.VICTORY_LAND_THREADS = '6'
     if (-not $FidelityFxDir) { $FidelityFxDir = $env:VICTORY_FFX_DIR }
-    if (-not $FidelityFxDir -and $env:LOCALAPPDATA) {
-        $FidelityFxDir = Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
+    if (-not $FidelityFxDir) {
+        # Prefer the SDK location already used by this PC; also check the
+        # standard per-user install location. Only select a folder that has
+        # the signed DX12 loader and upscaler DLLs.
+        $sdkCandidates = @()
+        if ($env:USERPROFILE) {
+            $sdkCandidates += Join-Path $env:USERPROFILE 'Desktop\FidelityFX-SDK-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
+        }
+        if ($env:LOCALAPPDATA) {
+            $sdkCandidates += Join-Path $env:LOCALAPPDATA 'victory\fidelityfx-sdk-2.4.0\FidelityFX-SDK-2.4.0\Kits\FidelityFX\signedbin'
+        }
+        $FidelityFxDir = $sdkCandidates | Where-Object {
+            (Test-Path -LiteralPath (Join-Path $_ 'amd_fidelityfx_loader_dx12.dll') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $_ 'amd_fidelityfx_upscaler_dx12.dll') -PathType Leaf)
+        } | Select-Object -First 1
     }
     $sdk = if ($FidelityFxDir) { Resolve-Path -LiteralPath $FidelityFxDir -ErrorAction SilentlyContinue }
     $frameGeneration = -not ($NoFrameGeneration -or $Fullscreen)
