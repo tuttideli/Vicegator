@@ -195,10 +195,11 @@ Upstream command reference:
   prove every internal 3D pass is rendering at 1920×1080.
 - Keyboard/mouse input is exposed through GameInput, but the title must poll and
   implement the corresponding PC actions; the bridge cannot invent a PC control
-  mapping the title does not contain. Mouse motion is sampled from cursor-position
-  changes rather than Windows Raw Input; vertical/horizontal wheel messages are
-  now passed through the host window. Cursor capture/hiding, high-rate raw deltas,
-  sensitivity and smoothing remain unfinished.
+  mapping the title does not contain. Relative mouse motion uses Windows Raw Input
+  when the host can register its own window without replacing another receiver;
+  otherwise it falls back to cursor-position deltas. Vertical/horizontal wheel
+  messages are also passed through. Cursor capture/hiding, sensitivity, smoothing
+  and key rebinding remain unfinished.
 
 ## Credits
 
