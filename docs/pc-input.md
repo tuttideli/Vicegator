@@ -49,7 +49,7 @@ https://thegta.wiki/wiki/controls-for-gta-v/
 - Also translates common GTA-style PC inputs into the virtual Xbox pad for
   titles that only consume gamepad actions: WASD movement, mouse aim, left
   click fire, right click aim, Shift sprint, Space jump, Q cover, F vehicle
-  entry/exit, Tab weapon wheel, R reload, Ctrl stealth and V camera.
+  entry/exit, Tab weapon wheel, R reload, Ctrl stealth, V camera, B/middle-click melee and E context action.
 - The mouse-to-stick translation is a compatibility fallback, not a claim
   that every GTA action, wheel gesture, sensitivity option or rebinding menu
   behaves exactly like the PC edition. Those still need live in-game testing.
