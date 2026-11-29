@@ -55,13 +55,14 @@ and streaming, but extra RAM alone will not fix the CPU/GPU translation cost.
 ## Optional memory-window and in-place heap experiments
 
 The renderer already contains an opt-in `VICTORY_PORT_CONSTANTS=1` path,
-exposed by `scripts/play.ps1 -PortConstants`. It attempts to open the title's
+preserved by default in the Series S profile (as in Dark VIctory); use
+`scripts/play.ps1 -NoPortConstants` to disable it for an A/B. It attempts to open the title's
 32-bit graphics-memory reservation as a host heap and place GPU buffers over
 the same physical pages. When the layout, commitment or host heap requirements
 are not met, the renderer falls back to its ordinary mirrored-buffer path.
 This path avoids some CPU upload and GPU readback work, but depends on the
-title's memory layout and on ordering assumptions. It remains OFF by default;
-verify the image and stability before keeping it.
+title's memory layout and on ordering assumptions. It remains ON in the baseline; verify the image and stability when comparing
+it with `-NoPortConstants`.
 
 The `-WindowKB` launcher parameter controls `VICTORY_WINDOW_KB` (4096 by
 default; 1024, 256 or 64 are experimental smaller grids). Smaller windows may
