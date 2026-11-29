@@ -36,26 +36,28 @@ https://thegta.wiki/wiki/controls-for-gta-v/
 ## What the current bridge does
 
 - Keeps the existing XInput gamepad path.
-- Keeps the existing GameInput keyboard reading, sampled only while the
-  Vicegator process owns the foreground window.
+- Keeps the GameInput keyboard reading, sampled only while the Vicegator
+  process owns the foreground window.
 - Adds a distinct GameInput mouse reading using the v1
   `GameInputMouseState` layout: buttons, position flags, cumulative X/Y
   movement, absolute cursor coordinates and wheel counters.
 - Samples left, right, middle and the two side buttons when the game process
   is in the foreground.
-- Relative mouse motion now uses Windows Raw Input when the runtime can safely
-  register the mouse for its own host window. It first queries existing process
-  registrations and never replaces a different window's receiver. If inspection
-  or registration fails, the bridge automatically uses cursor-position deltas
-  between the 8 ms polls instead.
+- Relative mouse motion uses Windows Raw Input when the runtime can safely
+  register the mouse for its own host window. If registration is unavailable,
+  it falls back to cursor-position deltas between the 8 ms polls.
+- Also translates common GTA-style PC inputs into the virtual Xbox pad for
+  titles that only consume gamepad actions: WASD movement, mouse aim, left
+  click fire, right click aim, Shift sprint, Space jump, Q cover, F vehicle
+  entry/exit, Tab weapon wheel, R reload, Ctrl stealth and V camera.
+- The mouse-to-stick translation is a compatibility fallback, not a claim
+  that every GTA action, wheel gesture, sensitivity option or rebinding menu
+  behaves exactly like the PC edition. Those still need live in-game testing.
 - Vertical and horizontal wheel movement is accumulated from the runtime-owned
   host window's WM_MOUSEWHEEL and WM_MOUSEHWHEEL messages.
-- Cursor clipping/hiding, sensitivity, smoothing, rebinding and the exact GTA
-  action map are not implemented here and still require live in-game validation.
-  Raw Input is registered by the host window owner, not the HLE input library,
+- Raw Input is registered by the host window owner, not the HLE input library,
   because Windows permits only one receiver per raw-input device class in a
   process.
-
 The GameInput mouse state follows Microsoft's documented v1 layout. Microsoft
 also specifies that relative movement is cumulative between readings and that
 screen-space coordinates are a separate field:
