@@ -80,7 +80,7 @@ if ($performanceProfile) {
     $settings.VICTORY_FRAME_SAMPLES = '0'
     $settings.VICTORY_PIPELINE_BOOK = '0'
     $settings.VICTORY_MEMORY_MAP = '0'
-    $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::resource_usage=info,victory_gpu::pipeline_completeness=info,victory_gpu::framegen=info,victory_gpu::framegen::external=info,victory_gpu::upscale=info'
+    $settings.VICTORY_LOG = 'warn,victory_gpu::host=info,victory_gpu::port=info,victory_hle::modules::xmem=info,victory_gpu::resource_usage=info,victory_gpu::pipeline_completeness=info,victory_gpu::framegen=info,victory_gpu::framegen::external=info,victory_gpu::upscale=info'
     # Restore the measured Dark VIctory baseline first. The experimental
     # RX 7600 profile (4 workers in four independent pools and 64 KiB
     # small-buffer residency) is opt-in until an A/B proves it helps this PC.
