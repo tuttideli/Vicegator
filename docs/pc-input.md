@@ -46,8 +46,9 @@ https://thegta.wiki/wiki/controls-for-gta-v/
 - Builds relative movement by accumulating cursor-position changes between
   the 8 ms input polls. This is a first compatibility step, not Windows Raw
   Input; it can miss movement when the cursor is hidden, clipped or warped.
-- Vertical and horizontal wheel movement is accumulated from the runtime-owned host window's WM_MOUSEWHEEL and WM_MOUSEHWHEEL messages. High-rate raw mouse deltas and cursor clipping/hiding are still not implemented. Cursor clipping, cursor hiding,
-  raw high-polling-rate deltas, sensitivity, smoothing and rebinding are not
+- Vertical and horizontal wheel movement is accumulated from the runtime-owned
+  host window's WM_MOUSEWHEEL and WM_MOUSEHWHEEL messages. High-rate raw mouse
+  deltas, cursor clipping/hiding, sensitivity, smoothing and rebinding are not
   implemented yet. Windows Raw Input must be integrated by the owner of the
   host window/message loop rather than registered casually from the HLE
   input library: Windows permits one receiving window per raw-input device
