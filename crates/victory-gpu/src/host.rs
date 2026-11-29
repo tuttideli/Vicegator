@@ -6,7 +6,7 @@
 //! overlap them with per-submission fences once more than clears run.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -81,6 +81,24 @@ static RETIRED_DESCRIPTOR_DUPLICATES: std::sync::atomic::AtomicU64 = std::sync::
 /// Submissions started and finished (waited for).
 static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Cumulative mouse wheel movement received by the host window. GameInput
+/// reports wheel movement cumulatively, so readers compare successive totals.
+static MOUSE_WHEEL_X: AtomicI64 = AtomicI64::new(0);
+static MOUSE_WHEEL_Y: AtomicI64 = AtomicI64::new(0);
+
+pub fn mouse_wheel_total() -> (i64, i64) {
+    (
+        MOUSE_WHEEL_X.load(Ordering::Relaxed),
+        MOUSE_WHEEL_Y.load(Ordering::Relaxed),
+    )
+}
+
+/// The signed high word of WM_MOUSEWHEEL/WM_MOUSEHWHEEL's wParam.
+fn wheel_delta(wparam: usize) -> i64 {
+    (((wparam >> 16) & 0xffff) as u16 as i16) as i64
+}
+
 
 /// A retired object, dropped on whatever thread finishes the submission.
 struct Retired(#[allow(dead_code)] Box<dyn std::any::Any>);
@@ -11207,6 +11225,17 @@ extern "system" fn window_proc(
     if dispatch_fullscreen_message(hwnd.0, message) {
         return LRESULT(0);
     }
+    match message {
+        0x020A => {
+            MOUSE_WHEEL_Y.fetch_add(wheel_delta(wparam.0), Ordering::Relaxed);
+            return LRESULT(0);
+        }
+        0x020E => {
+            MOUSE_WHEEL_X.fetch_add(wheel_delta(wparam.0), Ordering::Relaxed);
+            return LRESULT(0);
+        }
+        _ => {}
+    }
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
@@ -11267,6 +11296,17 @@ fn pump() {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+    }
+}
+
+#[cfg(test)]
+mod mouse_wheel_tests {
+    use super::wheel_delta;
+
+    #[test]
+    fn wheel_delta_sign_extends_the_signed_high_word() {
+        assert_eq!(wheel_delta(120usize << 16), 120);
+        assert_eq!(wheel_delta(((-120i16) as u16 as usize) << 16), -120);
     }
 }
 
