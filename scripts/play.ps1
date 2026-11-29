@@ -10,7 +10,7 @@
 # -FidelityFxDir       AMD SDK 2.4 signedbin folder if installed elsewhere
 # -WarmShaders  warm up to 128 previously used pipelines before running
 # -SettingsFile apply Ultra Low and FSR Quality to the supplied session settings.xml
-# -More         other settings: -More @{VICTORY_PANEL='1'}
+# -More         optional environment overrides for isolated experiments
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
     [Parameter(Mandatory)][string]$Exe,
