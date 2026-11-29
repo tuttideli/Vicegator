@@ -76,8 +76,7 @@ in that order of size:
 - Running the console's shader code natively on the card: the Windows driver takes no raw
   code, the two generations differ, and a Vulkan host layer ends at the same compiler. What
   is left to gain from shader code was guessed at under 1 ms.
-- An on-screen panel of numbers (`VICTORY_PANEL`): it helps finding where a frame goes but
-  costs some, so it is off and F3 shows it.
+- The in-game FPS panel was removed from the Vicegator branch; use external profiling captures for investigation.
 
 ## What is next
 
