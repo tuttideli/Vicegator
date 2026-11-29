@@ -3135,16 +3135,19 @@ mod parts_tests {
     }
 }
 
+// Guard tests share process-wide page/guard tables. Keep independent
+// tests from racing those tables; tests that exercise concurrency
+// still spawn their own threads while holding this outer lock.
+#[cfg(test)]
+static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
-    // Guard tests share process-wide page/guard tables. Keep independent
-    // tests from racing those tables; tests that exercise concurrency
-    // still spawn their own threads while holding this outer lock.
-    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn serial() -> std::sync::MutexGuard<'static, ()> {
-        TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner())
-    }
     use super::*;
 
     #[test]
@@ -4444,7 +4447,7 @@ mod tests {
 
 #[cfg(test)]
 mod mapping_tests {
-    use super::{title_memory_reading, title_memory_remapping};
+    use super::{serial, title_memory_reading, title_memory_remapping};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
@@ -4495,7 +4498,7 @@ mod mapping_tests {
 
 #[cfg(test)]
 mod many_askers_tests {
-    use super::{PAGE, writes};
+    use super::{PAGE, serial, writes};
     use windows_sys::Win32::System::Memory::*;
 
     /// Threads that write pages and ask about overlapping ranges at the same
