@@ -101,6 +101,7 @@ if ($performanceProfile) {
         # Same worker/buffer threshold as Dark VIctory's measured launcher.
         $settings.VICTORY_LAND_THREADS = '6'
     }
+    $frameGeneration = -not ($NoFrameGeneration -or $Fullscreen)
     # Accept either signedbin itself or the SDK root. Search the usual
     # install/download folders when the user already has SDK 2.4 installed.
     $candidateDirs = New-Object 'System.Collections.Generic.List[string]'
